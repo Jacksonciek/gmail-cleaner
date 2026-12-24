@@ -1,0 +1,111 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { ReportView } from "@/components/report-view";
+import { Review } from "@/components/review";
+import { formatDay, formatNumber, formatTime } from "@/lib/format";
+import type { Scan } from "@/lib/schema";
+import { loadState, type FileProblem } from "@/lib/store";
+
+export default function Page() {
+  return (
+    <Suspense fallback={<p className="text-muted">Membaca data…</p>}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+async function Dashboard() {
+  const { scan, isSample, decisions, report, locked, problems } =
+    await loadState();
+
+  return (
+    <div className="space-y-10">
+      <AutoRefresh />
+      {isSample && (
+        <div className="rounded-lg bg-notice px-4 py-3 text-sm">
+          <strong className="font-semibold">Ini data contoh.</strong> Gmail lu
+          belum dibaca. Buat mulai scan beneran, ambil{" "}
+          <Link href="/prompt" className="font-medium underline underline-offset-4">
+            prompt-nya
+          </Link>{" "}
+          dan tempel di session Claude Code baru.
+        </div>
+      )}
+      {problems.map((item) => (
+        <Problem key={item.file} {...item} />
+      ))}
+      {scan && <Overview scan={scan} />}
+      {scan && report && <ReportView scan={scan} report={report} />}
+      {scan && (
+        <Review
+          key={scan.scanId}
+          scan={scan}
+          decisions={decisions}
+          isSample={isSample}
+          locked={locked}
+        />
+      )}
+    </div>
+  );
+}
+
+function Problem({ file, problems }: FileProblem) {
+  return (
+    <div role="alert" className="rounded-lg border border-danger px-4 py-3 text-sm">
+      <p className="font-semibold text-danger">Ada masalah di {file}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {problems.slice(0, 8).map((problem) => (
+          <li key={problem} className="break-words">
+            {problem}
+          </li>
+        ))}
+      </ul>
+      {problems.length > 8 && (
+        <p className="mt-2">dan {problems.length - 8} masalah lain.</p>
+      )}
+    </div>
+  );
+}
+
+function Overview({ scan }: { scan: Scan }) {
+  const figures = [
+    { label: "Thread di inbox", value: scan.inbox.total },
+    { label: "Belum dibaca", value: scan.inbox.unread },
+    {
+      label: `Lebih lama dari ${formatDay(scan.cutoffDate)}`,
+      value: scan.inbox.toArchive,
+    },
+    { label: "Pengirim massal", value: scan.senders.length },
+  ];
+  return (
+    <section aria-labelledby="overview">
+      <h1 id="overview" className="text-2xl font-semibold text-balance">
+        Isi inbox lu
+      </h1>
+      <p className="mt-1 max-w-prose text-sm text-muted">
+        Scan {formatTime(scan.scannedAt)}. {scan.coverage}
+        {!scan.complete && (
+          <strong className="font-semibold text-danger">
+            {" "}
+            Scan ini belum lengkap.
+          </strong>
+        )}
+      </p>
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 border-y border-line py-5 sm:grid-cols-4">
+        {figures.map((figure) => (
+          <div key={figure.label} className="flex flex-col-reverse justify-end">
+            <dt className="text-sm text-muted">{figure.label}</dt>
+            <dd className="text-3xl font-semibold">
+              {figure.value === null ? (
+                <span title="Nggak bisa dipastikan">?</span>
+              ) : (
+                formatNumber(figure.value)
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

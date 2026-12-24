@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --muted: #666666;
+  --line: #e7e7e7;
+  --control: #8a8a8a;
+  --accent: #2370cd;
+  --on-accent: #ffffff;
+  --bar: #257de0;
+  --danger: #c22f30;
+  --on-danger: #ffffff;
+  --good: #006c10;
+  --notice: #fff4d9;
+  --stripe-blue: #257de0;
+  --stripe-red: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --muted: #a3a3a3;
+    --line: #303030;
+    --control: #7a7a7a;
+    --accent: #6aabf1;
+    --on-accent: #0b0b0b;
+    --bar: #338ced;
+    --danger: #f08a8a;
+    --on-danger: #0b0b0b;
+    --good: #53c556;
+    --notice: #33290f;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-bar: var(--bar);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --color-good: var(--good);
+  --color-notice: var(--notice);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Pinggiran amplop airmail */
+.airmail {
+  height: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--stripe-red) 0 14px,
+    var(--surface) 14px 28px,
+    var(--stripe-blue) 28px 42px,
+    var(--surface) 42px 56px
+  );
+}

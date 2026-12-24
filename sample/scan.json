@@ -1,0 +1,148 @@
+{
+  "scanId": "contoh",
+  "scannedAt": "2026-12-24T09:00:00+07:00",
+  "complete": true,
+  "coverage": "Data karangan buat lihat tampilannya. Gmail belum dibaca.",
+  "cutoffDate": "2026-11-24",
+  "inbox": {
+    "total": 4812,
+    "unread": 3260,
+    "toArchive": 4395
+  },
+  "senders": [
+    {
+      "id": "promo@tokokilat.example",
+      "name": "Toko Kilat",
+      "address": "promo@tokokilat.example",
+      "category": "promo",
+      "count90d": 118,
+      "unread90d": 116,
+      "countAll": 1284,
+      "lastAt": "2026-12-24",
+      "sampleSubject": "Flash sale jam 12 siang, diskon sampai 80%",
+      "recommendation": "unsub",
+      "reason": "Promo harian, hampir nggak pernah dibuka."
+    },
+    {
+      "id": "pesanan@tokokilat.example",
+      "name": "Toko Kilat",
+      "address": "pesanan@tokokilat.example",
+      "category": "transaksi",
+      "count90d": 14,
+      "unread90d": 3,
+      "countAll": 96,
+      "lastAt": "2026-12-21",
+      "sampleSubject": "Pesanan kamu sudah dikirim",
+      "recommendation": "keep",
+      "reason": "Status pesanan dan struk, alamatnya beda dari promo."
+    },
+    {
+      "id": "hai@kopisenja.example",
+      "name": "Kopi Senja",
+      "address": "hai@kopisenja.example",
+      "category": "promo",
+      "count90d": 46,
+      "unread90d": 44,
+      "countAll": 412,
+      "lastAt": "2026-12-23",
+      "sampleSubject": "Beli 1 gratis 1 khusus hari ini",
+      "recommendation": "unsub",
+      "reason": "Promo, 44 dari 46 belum dibaca."
+    },
+    {
+      "id": "digest@karirpintar.example",
+      "name": "Karir Pintar",
+      "address": "digest@karirpintar.example",
+      "category": "notifikasi",
+      "count90d": 88,
+      "unread90d": 81,
+      "countAll": 903,
+      "lastAt": "2026-12-24",
+      "sampleSubject": "12 lowongan baru yang cocok buat kamu",
+      "recommendation": "unsub",
+      "reason": "Notifikasi lowongan harian, jarang dibuka."
+    },
+    {
+      "id": "surat@mingguanteknologi.example",
+      "name": "Mingguan Teknologi",
+      "address": "surat@mingguanteknologi.example",
+      "category": "newsletter",
+      "count90d": 13,
+      "unread90d": 2,
+      "countAll": 61,
+      "lastAt": "2026-12-20",
+      "sampleSubject": "Edisi 214: yang ramai minggu ini",
+      "recommendation": "keep",
+      "reason": "Newsletter, tapi 11 dari 13 edisi dibaca."
+    },
+    {
+      "id": "notif@temanlama.example",
+      "name": "TemanLama",
+      "address": "notif@temanlama.example",
+      "category": "sosial",
+      "count90d": 64,
+      "unread90d": 64,
+      "countAll": null,
+      "lastAt": "2026-12-22",
+      "sampleSubject": "Ada 9 notifikasi yang belum kamu lihat",
+      "recommendation": "unsub",
+      "reason": "Notifikasi sosial, nggak satu pun dibuka."
+    },
+    {
+      "id": "info@banknusa.example",
+      "name": "Bank Nusa",
+      "address": "info@banknusa.example",
+      "category": "transaksi",
+      "count90d": 21,
+      "unread90d": 9,
+      "countAll": 240,
+      "lastAt": "2026-12-23",
+      "sampleSubject": "Notifikasi transaksi rekening ****",
+      "recommendation": "keep",
+      "reason": "Email bank, masuk daftar yang nggak boleh disentuh."
+    },
+    {
+      "id": "hadiah@undian-resmi.example",
+      "name": "Panitia Undian",
+      "address": "hadiah@undian-resmi.example",
+      "category": "lainnya",
+      "count90d": 5,
+      "unread90d": 5,
+      "countAll": 5,
+      "lastAt": "2026-12-19",
+      "sampleSubject": "Selamat, akun Anda terpilih sebagai pemenang",
+      "recommendation": "spam",
+      "reason": "Mirip penipuan. Link di dalamnya jangan diklik."
+    },
+    {
+      "id": "info@gameklasik.example",
+      "name": "Game Klasik",
+      "address": "info@gameklasik.example",
+      "category": "promo",
+      "count90d": 0,
+      "unread90d": 0,
+      "countAll": 537,
+      "lastAt": "2025-03-11",
+      "sampleSubject": "Event akhir pekan, hadiah berlimpah",
+      "recommendation": "keep",
+      "reason": "Sudah berhenti mengirim, tinggal email lamanya."
+    }
+  ],
+  "labels": [
+    {
+      "name": "Belanja",
+      "description": "Pesanan, pengiriman, struk",
+      "count": 41
+    },
+    {
+      "name": "Keuangan",
+      "description": "Bank, tagihan, pajak",
+      "count": 33
+    },
+    {
+      "name": "Newsletter",
+      "description": "Bacaan yang masih diikuti",
+      "count": 13
+    }
+  ]
+}
