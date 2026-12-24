@@ -45,6 +45,11 @@ export const senderSchema = z.strictObject({
   recommendation: z.enum(CHOICES),
   /** Satu kalimat pendek, kenapa direkomendasikan begitu. */
   reason: z.string().min(1),
+  /**
+   * true kalau menurut Claude semua email dari alamat ini aman dihapus. Cuma
+   * saran, yang mencentang tetap user. Diisi kalau user minta pendapat.
+   */
+  suggestTrash: z.boolean().optional(),
 });
 export type Sender = z.infer<typeof senderSchema>;
 

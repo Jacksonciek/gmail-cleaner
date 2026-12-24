@@ -33,7 +33,7 @@ function recommended(scan: Scan): Draft {
     senders: Object.fromEntries(
       scan.senders.map((s) => [s.id, s.recommendation]),
     ),
-    // Hapus nggak pernah direkomendasikan, harus dicentang sendiri.
+    // Saran hapus cuma ditampilkan. Yang mencentang harus user sendiri.
     trash: [],
     archiveOld: true,
     applyLabels: scan.labels.length > 0,
@@ -95,7 +95,9 @@ export function Review({
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const [query, setQuery] = useState("");
-  const [show, setShow] = useState<Choice | "trash" | "all">("all");
+  const [show, setShow] = useState<Choice | "suggested" | "trash" | "all">(
+    "all",
+  );
   const [category, setCategory] = useState("all");
 
   const frozen = !useReady() || locked;
@@ -117,11 +119,20 @@ export function Review({
   const unsubIds = scan.senders
     .filter((s) => draft.senders[s.id] === "unsub")
     .map((s) => s.id);
+  const suggested = scan.senders.filter((s) => s.suggestTrash);
+  // Yang ditandai spam nggak bisa dihapus sekalian.
+  const suggestedIds = suggested
+    .filter((s) => draft.senders[s.id] !== "spam")
+    .map((s) => s.id);
   const needle = query.trim().toLowerCase();
   const visible = sorted.filter(
     (s) =>
       (show === "all" ||
-        (show === "trash" ? trash.has(s.id) : draft.senders[s.id] === show)) &&
+        (show === "trash"
+          ? trash.has(s.id)
+          : show === "suggested"
+            ? s.suggestTrash
+            : draft.senders[s.id] === show)) &&
       (category === "all" || s.category === category) &&
       (needle === "" ||
         `${s.name} ${s.address} ${s.sampleSubject}`
@@ -181,6 +192,20 @@ export function Review({
           </h2>
           {!locked && (
             <div className="flex flex-wrap gap-x-5 text-sm">
+              {suggested.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({
+                      trash: [...new Set([...draft.trash, ...suggestedIds])],
+                    })
+                  }
+                  disabled={frozen || suggestedIds.every((id) => trash.has(id))}
+                  className="min-h-9 underline underline-offset-4 disabled:text-muted disabled:no-underline"
+                >
+                  Centang semua saran hapus
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -245,7 +270,14 @@ export function Review({
             aria-label="Tampilkan"
             className="flex flex-wrap gap-1"
           >
-            {(["all", ...CHOICE_ORDER, "trash"] as const).map((value) => (
+            {(
+              [
+                "all",
+                ...CHOICE_ORDER,
+                ...(suggested.length > 0 ? (["suggested"] as const) : []),
+                "trash",
+              ] as const
+            ).map((value) => (
               <button
                 key={value}
                 type="button"
@@ -257,7 +289,9 @@ export function Review({
                   ? `Semua ${scan.senders.length}`
                   : value === "trash"
                     ? `Hapus ${trashed.length}`
-                    : `${CHOICE_LABEL[value]} ${counts[value]}`}
+                    : value === "suggested"
+                      ? `Saran hapus ${suggested.length}`
+                      : `${CHOICE_LABEL[value]} ${counts[value]}`}
               </button>
             ))}
           </div>
@@ -406,6 +440,12 @@ function SenderRow({
             Saran: {CHOICE_LABEL[sender.recommendation].toLowerCase()}.
           </span>{" "}
           {sender.reason}
+          {sender.suggestTrash && (
+            <span className="font-medium text-ink">
+              {" "}
+              Menurut Claude boleh dihapus.
+            </span>
+          )}
         </p>
       </div>
 
