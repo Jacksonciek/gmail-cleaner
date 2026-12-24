@@ -2,30 +2,37 @@
 
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { saveDecisions } from "@/app/actions";
-import { formatDay, formatNumber } from "@/lib/format";
-import {
-  CATEGORIES,
-  type Choice,
-  type Decisions,
-  type Scan,
-  type Sender,
-} from "@/lib/schema";
+import { SenderGroups, type TrashControl } from "@/components/sender-groups";
+import { SenderList } from "@/components/sender-list";
+import { formatDay, formatNumber, formatThreads } from "@/lib/format";
+import { splitBuckets, type Bucket, type GroupBy } from "@/lib/groups";
+import type { Choice, Decisions, Scan, Sender } from "@/lib/schema";
 
 type Draft = Pick<
   Decisions,
   "senders" | "trash" | "archiveOld" | "applyLabels" | "markRead"
 >;
 
-const CHOICE_LABEL: Record<Choice, string> = {
-  keep: "Biarkan",
-  unsub: "Unsub",
-  spam: "Spam",
+const BUCKETS: Record<Bucket, { title: string; description: string }> = {
+  ready: {
+    title: "Siap dihapus",
+    description: "Udah lu centang, dan menurut Claude aman dihapus.",
+  },
+  check: {
+    title: "Cek dulu",
+    description:
+      "Udah lu centang juga, tapi isinya mungkin masih kepakai. Alasannya ada di tiap pengirim.",
+  },
+  offered: {
+    title: "Belum dicentang",
+    description:
+      "Menurut Claude ini nggak penting, tapi belum lu centang. Jadi nggak bakal dihapus.",
+  },
 };
-const CHOICE_ORDER: Choice[] = ["keep", "unsub", "spam"];
-const CHOICE_CHECKED: Record<Choice, string> = {
-  keep: "has-checked:bg-ink has-checked:text-page",
-  unsub: "has-checked:bg-accent has-checked:text-on-accent",
-  spam: "has-checked:bg-danger has-checked:text-on-danger",
+const BUCKET_ORDER: Bucket[] = ["ready", "check", "offered"];
+const GROUP_LABEL: Record<GroupBy, string> = {
+  period: "Periode",
+  topic: "Jenis",
 };
 
 function recommended(scan: Scan): Draft {
@@ -50,17 +57,6 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.trash.every((id) => b.trash.includes(id)) &&
     Object.keys(a.senders).every((id) => a.senders[id] === b.senders[id])
   );
-}
-
-/** Total sepanjang waktu, atau minimal yang 90 hari kalau belum dihitung. */
-function total(sender: Sender): number {
-  return sender.countAll ?? sender.count90d;
-}
-
-function formatTotal(senders: Sender[]): string {
-  const sum = senders.reduce((acc, s) => acc + total(s), 0);
-  const exact = senders.every((s) => s.countAll !== null);
-  return `${formatNumber(sum)}${exact ? "" : "+"}`;
 }
 
 const subscribeNever = () => () => {};
@@ -95,10 +91,8 @@ export function Review({
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const [query, setQuery] = useState("");
-  const [show, setShow] = useState<Choice | "suggested" | "trash" | "all">(
-    "all",
-  );
-  const [category, setCategory] = useState("all");
+  const [by, setBy] = useState<GroupBy>("period");
+  const [picked, setPicked] = useState<Bucket | "all" | null>(null);
 
   const frozen = !useReady() || locked;
   const saved = decisions !== null && sameDraft(draft, decisions);
@@ -109,39 +103,41 @@ export function Review({
     return result;
   }, [draft.senders]);
 
-  const sorted = useMemo(
-    () => scan.senders.toSorted((a, b) => total(b) - total(a)),
-    [scan.senders],
+  // Dibagi dari yang tersimpan, bukan dari draft, supaya pengirim nggak
+  // lompat ke bagian lain begitu dicentang.
+  const buckets = useMemo(
+    () => splitBuckets(scan.senders, new Set(decisions?.trash)),
+    [scan.senders, decisions],
   );
-  const largest = sorted[0] ? total(sorted[0]) : 0;
+  const filled = BUCKET_ORDER.filter((b) => buckets[b].length > 0);
+  const view =
+    picked === "all" || (picked && filled.includes(picked))
+      ? picked
+      : (filled[0] ?? "all");
+
   const trash = new Set(draft.trash);
   const trashed = scan.senders.filter((s) => trash.has(s.id));
   const unsubIds = scan.senders
     .filter((s) => draft.senders[s.id] === "unsub")
     .map((s) => s.id);
-  const suggested = scan.senders.filter((s) => s.suggestTrash);
-  // Yang ditandai spam nggak bisa dihapus sekalian.
-  const suggestedIds = suggested
+  const offeredIds = buckets.offered
     .filter((s) => draft.senders[s.id] !== "spam")
     .map((s) => s.id);
+
   const needle = query.trim().toLowerCase();
-  const visible = sorted.filter(
-    (s) =>
-      (show === "all" ||
-        (show === "trash"
-          ? trash.has(s.id)
-          : show === "suggested"
-            ? s.suggestTrash
-            : draft.senders[s.id] === show)) &&
-      (category === "all" || s.category === category) &&
-      (needle === "" ||
-        `${s.name} ${s.address} ${s.sampleSubject}`
-          .toLowerCase()
-          .includes(needle)),
-  );
-  const categories = CATEGORIES.filter((c) =>
-    scan.senders.some((s) => s.category === c),
-  );
+  const matches = (s: Sender) =>
+    needle === "" ||
+    `${s.name} ${s.address} ${s.sampleSubject}`.toLowerCase().includes(needle);
+  const shown = view === "all" ? [] : buckets[view].filter(matches);
+
+  const control: TrashControl = locked
+    ? null
+    : {
+        checked: trash,
+        blocked: (id) => draft.senders[id] === "spam",
+        disabled: frozen,
+        onChange: setTrash,
+      };
 
   function update(patch: Partial<Draft>) {
     setError(null);
@@ -157,11 +153,11 @@ export function Review({
     });
   }
 
-  function setTrash(id: string, checked: boolean) {
+  function setTrash(ids: string[], checked: boolean) {
     update({
       trash: checked
-        ? [...draft.trash, id]
-        : draft.trash.filter((t) => t !== id),
+        ? [...new Set([...draft.trash, ...ids])]
+        : draft.trash.filter((id) => !ids.includes(id)),
     });
   }
 
@@ -183,187 +179,204 @@ export function Review({
     });
   }
 
+  const linkButton =
+    "min-h-11 font-medium text-accent underline underline-offset-4 disabled:text-muted disabled:no-underline";
+
   return (
     <>
       <section aria-labelledby="senders">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-          <h2 id="senders" className="text-xl font-semibold">
-            Pengirim massal
-          </h2>
-          {!locked && (
-            <div className="flex flex-wrap gap-x-5 text-sm">
-              {suggested.length > 0 && (
+        <h2 id="senders" className="text-2xl font-semibold text-balance">
+          {locked ? "Email yang mau dibersihkan" : "Pilih yang mau dibersihkan"}
+        </h2>
+        <p className="mt-2 max-w-prose leading-relaxed text-pretty text-muted">
+          {locked
+            ? "Pilihannya lagi dikunci karena Claude udah mulai ngerjain. Di sini cuma buat dibaca."
+            : "Hapus artinya semua email dari alamat itu pindah ke Trash, termasuk yang sudah diarsip. Bisa dibalikin selama 30 hari. Yang berbintang dan yang pernah lu balas nggak ikut."}
+        </p>
+
+        <div
+          role="group"
+          aria-label="Bagian"
+          className="mt-5 grid grid-cols-2 gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none"
+        >
+          {filled.map((bucket) => (
+            <BucketButton
+              key={bucket}
+              title={BUCKETS[bucket].title}
+              value={formatThreads(buckets[bucket])}
+              unit="thread"
+              note={`${formatNumber(buckets[bucket].length)} pengirim`}
+              pressed={view === bucket}
+              onClick={() => setPicked(bucket)}
+            />
+          ))}
+          <BucketButton
+            title="Semua pengirim"
+            value={formatNumber(scan.senders.length)}
+            unit="pengirim"
+            note="Penting dan nggak"
+            pressed={view === "all"}
+            onClick={() => setPicked("all")}
+          />
+        </div>
+
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          {view !== "all" && (
+            <div
+              role="group"
+              aria-label="Kelompokkan menurut"
+              className="flex rounded-lg border border-control p-0.5"
+            >
+              {(["period", "topic"] as const).map((value) => (
                 <button
+                  key={value}
                   type="button"
-                  onClick={() =>
-                    update({
-                      trash: [...new Set([...draft.trash, ...suggestedIds])],
-                    })
-                  }
-                  disabled={frozen || suggestedIds.every((id) => trash.has(id))}
-                  className="min-h-9 underline underline-offset-4 disabled:text-muted disabled:no-underline"
+                  aria-pressed={by === value}
+                  onClick={() => setBy(value)}
+                  className="min-h-10 rounded-md px-4 aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-page"
                 >
-                  Centang semua saran hapus
+                  {GROUP_LABEL[value]}
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  update({ trash: [...new Set([...draft.trash, ...unsubIds])] })
-                }
-                disabled={frozen || unsubIds.every((id) => trash.has(id))}
-                className="min-h-9 underline underline-offset-4 disabled:text-muted disabled:no-underline"
-              >
-                Centang hapus semua yang Unsub
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setDraft(recommended(scan));
-                }}
-                disabled={frozen}
-                className="min-h-9 underline underline-offset-4"
-              >
-                Balikin ke rekomendasi
-              </button>
+              ))}
             </div>
           )}
-        </div>
-        {!locked && (
-          <p className="mt-1 max-w-prose text-sm text-muted">
-            Hapus artinya semua email dari alamat itu pindah ke Trash, termasuk
-            yang sudah diarsip. Bisa dibalikin selama 30 hari. Yang berbintang
-            dan yang pernah lu balas nggak ikut.
-          </p>
-        )}
-        {locked && (
-          <p className="mt-1 text-sm text-muted">
-            Dikunci, karena Claude sudah mulai mengerjakannya.
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center gap-3">
           <input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Cari nama, alamat, atau subjek"
             aria-label="Cari pengirim"
-            className="min-h-11 w-full rounded-lg border border-control bg-surface px-3 text-base placeholder:text-muted sm:w-72 sm:text-sm"
+            className="min-h-11 min-w-0 flex-1 basis-56 rounded-lg border border-control bg-surface px-3 text-base placeholder:text-muted"
           />
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            aria-label="Kategori"
-            className="min-h-11 rounded-lg border border-control bg-surface px-3 text-base sm:text-sm"
-          >
-            <option value="all">Semua kategori</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <div
-            role="group"
-            aria-label="Tampilkan"
-            className="flex flex-wrap gap-1"
-          >
-            {(
-              [
-                "all",
-                ...CHOICE_ORDER,
-                ...(suggested.length > 0 ? (["suggested"] as const) : []),
-                "trash",
-              ] as const
-            ).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={show === value}
-                onClick={() => setShow(value)}
-                className="min-h-11 rounded-lg px-3 text-sm hover:bg-line aria-pressed:bg-line aria-pressed:font-semibold"
-              >
-                {value === "all"
-                  ? `Semua ${scan.senders.length}`
-                  : value === "trash"
-                    ? `Hapus ${trashed.length}`
-                    : value === "suggested"
-                      ? `Saran hapus ${suggested.length}`
-                      : `${CHOICE_LABEL[value]} ${counts[value]}`}
-              </button>
-            ))}
-          </div>
         </div>
 
-        {visible.length === 0 ? (
-          <p className="mt-6 border-t border-line py-8 text-muted">
-            {scan.senders.length === 0
-              ? "Scan nggak menemukan pengirim massal."
-              : "Nggak ada pengirim yang cocok dengan filter ini."}
-          </p>
+        {view === "all" ? (
+          <div className="mt-4">
+            {!locked && (
+              <div className="mb-2 flex flex-wrap gap-x-6">
+                <button
+                  type="button"
+                  onClick={() => setTrash(unsubIds, true)}
+                  disabled={frozen || unsubIds.every((id) => trash.has(id))}
+                  className={linkButton}
+                >
+                  Centang hapus semua yang Unsub
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setDraft(recommended(scan));
+                  }}
+                  disabled={frozen}
+                  className={linkButton}
+                >
+                  Balikin ke rekomendasi
+                </button>
+              </div>
+            )}
+            <SenderList
+              senders={scan.senders}
+              matches={matches}
+              choices={draft.senders}
+              counts={counts}
+              trash={trash}
+              disabled={frozen}
+              onChoose={choose}
+              onTrash={setTrash}
+            />
+          </div>
         ) : (
-          <ul className="mt-4 divide-y divide-line border-y border-line">
-            {visible.map((sender) => (
-              <SenderRow
-                key={sender.id}
-                sender={sender}
-                largest={largest}
-                choice={draft.senders[sender.id]}
-                trash={trash.has(sender.id)}
-                disabled={frozen}
-                onChoose={(choice) => choose(sender.id, choice)}
-                onTrash={(checked) => setTrash(sender.id, checked)}
-              />
-            ))}
-          </ul>
+          <div className="mt-5">
+            <p className="max-w-prose leading-relaxed text-pretty">
+              {BUCKETS[view].description}
+            </p>
+            <p className="mt-1 max-w-prose leading-relaxed text-pretty text-muted">
+              {by === "period" &&
+                "Periode dilihat dari kapan pengirimnya terakhir ngirim email. "}
+              Klik satu kelompok buat lihat isinya.
+              {buckets[view].some((s) => s.countAll === null) &&
+                " Tanda + artinya aslinya lebih banyak, karena belum dihitung sampai habis."}
+            </p>
+            {view === "offered" && !locked && (
+              <button
+                type="button"
+                onClick={() => setTrash(offeredIds, true)}
+                disabled={frozen || offeredIds.every((id) => trash.has(id))}
+                className={linkButton}
+              >
+                Centang semua saran hapus
+              </button>
+            )}
+            <div className="mt-4">
+              {shown.length === 0 ? (
+                <p className="border-t border-line py-8 text-muted">
+                  Nggak ada pengirim yang cocok di bagian ini.
+                </p>
+              ) : (
+                <SenderGroups
+                  key={view}
+                  senders={shown}
+                  by={by}
+                  year={Number(scan.scannedAt.slice(0, 4))}
+                  searching={needle !== ""}
+                  showReason={view === "check"}
+                  control={control}
+                />
+              )}
+            </div>
+          </div>
         )}
       </section>
 
-      <section aria-labelledby="bulk">
-        <h2 id="bulk" className="text-xl font-semibold">
-          Sisanya
-        </h2>
-        <div className="mt-4 divide-y divide-line border-y border-line">
-          <Toggle
-            checked={draft.archiveOld}
-            disabled={frozen}
-            onChange={(archiveOld) => update({ archiveOld })}
-            title={`Arsipkan email sebelum ${formatDay(scan.cutoffDate)}`}
-          >
-            {scan.inbox.toArchive !== null &&
-              `${formatNumber(scan.inbox.toArchive)} thread. `}
-            Nggak dihapus, tetap bisa dicari. Yang berbintang dan yang masih ada
-            balasan baru tetap di inbox.
-          </Toggle>
-          {scan.labels.length > 0 && (
+      {(!locked ||
+        draft.archiveOld ||
+        draft.applyLabels ||
+        draft.markRead) && (
+        <section aria-labelledby="bulk">
+          <h2 id="bulk" className="text-xl font-semibold">
+            Sisanya
+          </h2>
+          <div className="mt-4 divide-y divide-line border-y border-line">
             <Toggle
-              checked={draft.applyLabels}
+              checked={draft.archiveOld}
               disabled={frozen}
-              onChange={(applyLabels) => update({ applyLabels })}
-              title="Pasang label ke email 90 hari terakhir"
+              onChange={(archiveOld) => update({ archiveOld })}
+              title={`Arsipkan email sebelum ${formatDay(scan.cutoffDate)}`}
             >
-              {scan.labels
-                .map((label) =>
-                  label.count === null
-                    ? label.name
-                    : `${label.name} (${formatNumber(label.count)})`,
-                )
-                .join(", ")}
+              {scan.inbox.toArchive !== null &&
+                `${formatNumber(scan.inbox.toArchive)} thread. `}
+              Nggak dihapus, tetap bisa dicari. Yang berbintang dan yang masih ada
+              balasan baru tetap di inbox.
             </Toggle>
-          )}
-          <Toggle
-            checked={draft.markRead}
-            disabled={frozen}
-            onChange={(markRead) => update({ markRead })}
-            title="Tandai semua email sudah dibaca"
-          >
-            Nggak bisa dibatalkan. Habis ini nggak ketahuan lagi mana yang belum
-            pernah lu baca.
-          </Toggle>
-        </div>
-      </section>
+            {scan.labels.length > 0 && (
+              <Toggle
+                checked={draft.applyLabels}
+                disabled={frozen}
+                onChange={(applyLabels) => update({ applyLabels })}
+                title="Pasang label ke email 90 hari terakhir"
+              >
+                {scan.labels
+                  .map((label) =>
+                    label.count === null
+                      ? label.name
+                      : `${label.name} (${formatNumber(label.count)})`,
+                  )
+                  .join(", ")}
+              </Toggle>
+            )}
+            <Toggle
+              checked={draft.markRead}
+              disabled={frozen}
+              onChange={(markRead) => update({ markRead })}
+              title="Tandai semua email sudah dibaca"
+            >
+              Nggak bisa dibatalkan. Habis ini nggak ketahuan lagi mana yang belum
+              pernah lu baca.
+            </Toggle>
+          </div>
+        </section>
+      )}
 
       {!locked && (
         <div className="sticky bottom-0 -mx-4 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
@@ -384,7 +397,7 @@ export function Review({
                   dibiarkan.{" "}
                   {trashed.length > 0 && (
                     <strong className="font-semibold text-danger">
-                      Hapus {formatTotal(trashed)} email dari {trashed.length}{" "}
+                      Hapus {formatThreads(trashed)} thread dari {trashed.length}{" "}
                       pengirim.{" "}
                     </strong>
                   )}
@@ -407,129 +420,35 @@ export function Review({
   );
 }
 
-function SenderRow({
-  sender,
-  largest,
-  choice,
-  trash,
-  disabled,
-  onChoose,
-  onTrash,
+function BucketButton({
+  title,
+  value,
+  unit,
+  note,
+  pressed,
+  onClick,
 }: {
-  sender: Sender;
-  largest: number;
-  choice: Choice;
-  trash: boolean;
-  disabled: boolean;
-  onChoose: (choice: Choice) => void;
-  onTrash: (checked: boolean) => void;
+  title: string;
+  value: string;
+  unit: string;
+  note: string;
+  pressed: boolean;
+  onClick: () => void;
 }) {
-  const suspicious = sender.recommendation === "spam";
   return (
-    <li className="grid gap-x-6 gap-y-3 py-4 md:grid-cols-[minmax(0,1fr)_13rem_auto] md:items-center">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-semibold">{sender.name}</span>
-          <span className="break-all text-sm text-muted">{sender.address}</span>
-        </p>
-        <p className="truncate text-sm" title={sender.sampleSubject}>
-          {sender.sampleSubject}
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          <span className="font-medium text-ink">
-            Saran: {CHOICE_LABEL[sender.recommendation].toLowerCase()}.
-          </span>{" "}
-          {sender.reason}
-          {sender.suggestTrash && (
-            <span className="font-medium text-ink">
-              {" "}
-              Menurut Claude boleh dihapus.
-            </span>
-          )}
-        </p>
-      </div>
-
-      <div className="text-sm">
-        <p>
-          <span className="font-semibold">{formatTotal([sender])}</span> email
-          total
-        </p>
-        <div className="mt-1.5 h-1.5" aria-hidden="true">
-          <div
-            className="h-full min-w-1 rounded-r bg-bar"
-            style={{
-              width: `${largest === 0 ? 0 : (total(sender) / largest) * 100}%`,
-            }}
-          />
-        </div>
-        <p className="mt-1.5 text-muted">
-          {sender.count90d === 0
-            ? "Kosong dalam 90 hari"
-            : `90 hari: ${formatNumber(sender.count90d)}, ${formatNumber(sender.unread90d)} belum dibaca`}
-        </p>
-        <p className="text-muted">Terakhir {formatDay(sender.lastAt)}</p>
-      </div>
-
-      <div>
-        <fieldset
-          disabled={disabled}
-          className="flex w-fit rounded-lg border border-control p-0.5"
-        >
-          <legend className="sr-only">Keputusan untuk {sender.address}</legend>
-          {CHOICE_ORDER.map((value) => {
-            const blocked = value === "unsub" && suspicious;
-            return (
-              <label
-                key={value}
-                title={
-                  blocked
-                    ? "Pengirim ini mencurigakan, link-nya jangan diklik."
-                    : undefined
-                }
-                className={`flex min-h-10 cursor-pointer items-center rounded-md px-3 text-sm has-checked:font-semibold has-disabled:cursor-not-allowed has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${CHOICE_CHECKED[value]} ${blocked ? "text-muted line-through" : ""}`}
-              >
-                <input
-                  type="radio"
-                  autoComplete="off"
-                  name={`choice-${sender.id}`}
-                  value={value}
-                  checked={choice === value}
-                  disabled={blocked}
-                  onChange={() => onChoose(value)}
-                  className="sr-only"
-                />
-                {CHOICE_LABEL[value]}
-              </label>
-            );
-          })}
-        </fieldset>
-        <label
-          className={`mt-1 flex min-h-10 w-fit items-center gap-2 text-sm ${choice === "spam" ? "cursor-not-allowed text-muted" : "cursor-pointer"}`}
-          title={
-            choice === "spam"
-              ? "Email spam dibuang Gmail sendiri setelah 30 hari."
-              : undefined
-          }
-        >
-          <input
-            type="checkbox"
-            autoComplete="off"
-            checked={trash}
-            disabled={disabled || choice === "spam"}
-            onChange={(event) => onTrash(event.target.checked)}
-            className="size-4 shrink-0 accent-danger"
-          />
-          <span className={trash ? "font-semibold text-danger" : undefined}>
-            Hapus semua emailnya
-          </span>
-        </label>
-        {trash && sender.category === "transaksi" && (
-          <p className="max-w-56 text-sm text-danger">
-            Ini struk atau email bank. Yakin mau dihapus?
-          </p>
-        )}
-      </div>
-    </li>
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="rounded-xl border border-line bg-surface px-4 py-3.5 text-left hover:bg-hover aria-pressed:border-accent aria-pressed:ring-1 aria-pressed:ring-accent"
+    >
+      <span className="block font-medium">{title}</span>
+      <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums">
+        {value}{" "}
+        <span className="text-base font-normal text-muted">{unit}</span>
+      </span>
+      <span className="mt-0.5 block text-sm text-muted">{note}</span>
+    </button>
   );
 }
 

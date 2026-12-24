@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ReportView } from "@/components/report-view";
 import { Review } from "@/components/review";
-import { formatDay, formatNumber, formatTime } from "@/lib/format";
+import { formatNumber, formatTime } from "@/lib/format";
 import type { Scan } from "@/lib/schema";
 import { loadState, type FileProblem } from "@/lib/store";
 
@@ -36,7 +36,9 @@ async function Dashboard() {
         <Problem key={item.file} {...item} />
       ))}
       {scan && <Overview scan={scan} />}
-      {scan && report && <ReportView scan={scan} report={report} />}
+      {scan && report?.finishedAt && (
+        <ReportView scan={scan} report={report} />
+      )}
       {scan && (
         <Review
           key={scan.scanId}
@@ -45,6 +47,10 @@ async function Dashboard() {
           isSample={isSample}
           locked={locked}
         />
+      )}
+      {/* Selama belum selesai, daftar pengirimnya yang lebih penting. */}
+      {scan && report && !report.finishedAt && (
+        <ReportView scan={scan} report={report} />
       )}
     </div>
   );
@@ -72,31 +78,20 @@ function Overview({ scan }: { scan: Scan }) {
   const figures = [
     { label: "Thread di inbox", value: scan.inbox.total },
     { label: "Belum dibaca", value: scan.inbox.unread },
-    {
-      label: `Lebih lama dari ${formatDay(scan.cutoffDate)}`,
-      value: scan.inbox.toArchive,
-    },
     { label: "Pengirim massal", value: scan.senders.length },
   ];
   return (
     <section aria-labelledby="overview">
-      <h1 id="overview" className="text-2xl font-semibold text-balance">
+      <h1 id="overview" className="text-3xl font-semibold text-balance">
         Isi inbox lu
       </h1>
-      <p className="mt-1 max-w-prose text-sm text-muted">
-        Scan {formatTime(scan.scannedAt)}. {scan.coverage}
-        {!scan.complete && (
-          <strong className="font-semibold text-danger">
-            {" "}
-            Scan ini belum lengkap.
-          </strong>
-        )}
-      </p>
-      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 border-y border-line py-5 sm:grid-cols-4">
+      <dl className="mt-5 grid grid-cols-3 gap-x-4 sm:gap-x-6">
         {figures.map((figure) => (
           <div key={figure.label} className="flex flex-col-reverse justify-end">
-            <dt className="text-sm text-muted">{figure.label}</dt>
-            <dd className="text-3xl font-semibold">
+            <dt className="text-sm leading-snug text-muted sm:text-base">
+              {figure.label}
+            </dt>
+            <dd className="text-2xl font-semibold tabular-nums sm:text-4xl">
               {figure.value === null ? (
                 <span title="Nggak bisa dipastikan">?</span>
               ) : (
@@ -106,6 +101,15 @@ function Overview({ scan }: { scan: Scan }) {
           </div>
         ))}
       </dl>
+      <details className="mt-4 text-sm">
+        <summary className="w-fit cursor-pointer py-2 text-muted underline-offset-4 hover:underline">
+          Scan {formatTime(scan.scannedAt)}
+          {!scan.complete && ", belum lengkap"}
+        </summary>
+        <p className="mt-1 max-w-prose leading-relaxed text-muted">
+          {scan.coverage}
+        </p>
+      </details>
     </section>
   );
 }

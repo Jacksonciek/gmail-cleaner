@@ -1,3 +1,6 @@
+import { sumThreads } from "./groups";
+import type { Sender } from "./schema";
+
 export function formatNumber(value: number): string {
   return value.toLocaleString("id-ID");
 }
@@ -21,4 +24,10 @@ export function formatTime(timestamp: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** Pakai "+" kalau ada pengirim yang belum dihitung sampai habis. */
+export function formatThreads(senders: Sender[]): string {
+  const exact = senders.every((s) => s.countAll !== null);
+  return `${formatNumber(sumThreads(senders))}${exact ? "" : "+"}`;
 }

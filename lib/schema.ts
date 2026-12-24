@@ -50,6 +50,8 @@ export const senderSchema = z.strictObject({
    * saran, yang mencentang tetap user. Diisi kalau user minta pendapat.
    */
   suggestTrash: z.boolean().optional(),
+  /** Nama kelompok di dashboard, misalnya "Belanja". Tanpa ini dipakai category. */
+  topic: z.string().min(1).optional(),
 });
 export type Sender = z.infer<typeof senderSchema>;
 
