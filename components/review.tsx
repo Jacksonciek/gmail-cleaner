@@ -5,34 +5,41 @@ import { saveDecisions } from "@/app/actions";
 import { SenderGroups, type TrashControl } from "@/components/sender-groups";
 import { SenderList } from "@/components/sender-list";
 import { formatDay, formatNumber, formatThreads } from "@/lib/format";
-import { splitBuckets, type Bucket, type GroupBy } from "@/lib/groups";
-import type { Choice, Decisions, Scan, Sender } from "@/lib/schema";
+import { countSenders, splitByVerdict, type GroupBy } from "@/lib/groups";
+import {
+  VERDICTS,
+  type Choice,
+  type Decisions,
+  type Scan,
+  type Sender,
+  type Verdict,
+} from "@/lib/schema";
 
 type Draft = Pick<
   Decisions,
   "senders" | "trash" | "archiveOld" | "applyLabels" | "markRead"
 >;
 
-const BUCKETS: Record<Bucket, { title: string; description: string }> = {
-  ready: {
-    title: "Siap dihapus",
-    description: "Udah lu centang, dan menurut Claude aman dihapus.",
+const BUCKETS: Record<Verdict, { title: string; description: string }> = {
+  hapus: {
+    title: "Aman dihapus",
+    description:
+      "Promo, notifikasi, dan kode lama yang menurut Claude udah nggak ada gunanya.",
   },
-  check: {
+  cek: {
     title: "Cek dulu",
     description:
-      "Udah lu centang juga, tapi isinya mungkin masih kepakai. Alasannya ada di tiap pengirim.",
+      "Isinya campur atau masih baru, jadi mungkin masih kepakai. Alasannya ada di tiap pengirim.",
   },
-  offered: {
-    title: "Belum dicentang",
+  simpan: {
+    title: "Simpan aja",
     description:
-      "Menurut Claude ini nggak penting, tapi belum lu centang. Jadi nggak bakal dihapus.",
+      "Laporan bank, investasi, tagihan, lamaran kerja, dan dokumen. Sebaiknya jangan dihapus.",
   },
 };
-const BUCKET_ORDER: Bucket[] = ["ready", "check", "offered"];
 const GROUP_LABEL: Record<GroupBy, string> = {
-  period: "Periode",
-  topic: "Jenis",
+  period: "Dari yang terlama",
+  topic: "Per jenis",
 };
 
 function recommended(scan: Scan): Draft {
@@ -45,6 +52,20 @@ function recommended(scan: Scan): Draft {
     archiveOld: true,
     applyLabels: scan.labels.length > 0,
     markRead: false,
+  };
+}
+
+/** Centangan dari scan sebelumnya ikut kebawa, tapi baru jadi kalau disimpan. */
+function startDraft(scan: Scan, previous: Decisions | null): Draft {
+  const draft = recommended(scan);
+  if (!previous) return draft;
+  const known = new Set(scan.senders.map((s) => s.id));
+  return {
+    ...draft,
+    trash: previous.trash.filter((id) => known.has(id)),
+    archiveOld: previous.archiveOld,
+    applyLabels: previous.applyLabels && scan.labels.length > 0,
+    markRead: previous.markRead,
   };
 }
 
@@ -77,22 +98,26 @@ function useReady(): boolean {
 export function Review({
   scan,
   decisions,
+  previous,
   isSample,
   locked,
 }: {
   scan: Scan;
   decisions: Decisions | null;
+  previous: Decisions | null;
   isSample: boolean;
   locked: boolean;
 }) {
   const [draft, setDraft] = useState<Draft>(
-    () => decisions ?? recommended(scan),
+    () => decisions ?? startDraft(scan, previous),
   );
+  // Dihitung sekali di awal, supaya angkanya nggak ikut berubah waktu dicentang.
+  const [carried] = useState(() => (decisions ? 0 : draft.trash.length));
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const [query, setQuery] = useState("");
   const [by, setBy] = useState<GroupBy>("period");
-  const [picked, setPicked] = useState<Bucket | "all" | null>(null);
+  const [picked, setPicked] = useState<Verdict | "all" | null>(null);
 
   const frozen = !useReady() || locked;
   const saved = decisions !== null && sameDraft(draft, decisions);
@@ -103,13 +128,8 @@ export function Review({
     return result;
   }, [draft.senders]);
 
-  // Dibagi dari yang tersimpan, bukan dari draft, supaya pengirim nggak
-  // lompat ke bagian lain begitu dicentang.
-  const buckets = useMemo(
-    () => splitBuckets(scan.senders, new Set(decisions?.trash)),
-    [scan.senders, decisions],
-  );
-  const filled = BUCKET_ORDER.filter((b) => buckets[b].length > 0);
+  const buckets = useMemo(() => splitByVerdict(scan.senders), [scan.senders]);
+  const filled = VERDICTS.filter((v) => buckets[v].length > 0);
   const view =
     picked === "all" || (picked && filled.includes(picked))
       ? picked
@@ -120,7 +140,7 @@ export function Review({
   const unsubIds = scan.senders
     .filter((s) => draft.senders[s.id] === "unsub")
     .map((s) => s.id);
-  const offeredIds = buckets.offered
+  const safeIds = buckets.hapus
     .filter((s) => draft.senders[s.id] !== "spam")
     .map((s) => s.id);
 
@@ -191,8 +211,34 @@ export function Review({
         <p className="mt-2 max-w-prose leading-relaxed text-pretty text-muted">
           {locked
             ? "Pilihannya lagi dikunci karena Claude udah mulai ngerjain. Di sini cuma buat dibaca."
-            : "Hapus artinya semua email dari alamat itu pindah ke Trash, termasuk yang sudah diarsip. Bisa dibalikin selama 30 hari. Yang berbintang dan yang pernah lu balas nggak ikut."}
+            : "Hapus artinya pindah ke Trash, termasuk yang sudah diarsip. Bisa dibalikin selama 30 hari."}
         </p>
+        {!locked && (
+          <details className="mt-1">
+            <summary className="w-fit cursor-pointer py-2 font-medium text-accent underline underline-offset-4">
+              Cara hapusnya
+            </summary>
+            <ul className="mt-1 max-w-prose list-disc space-y-1.5 pl-5 leading-relaxed text-pretty">
+              <li>
+                <strong className="font-semibold">Sendiri di Gmail:</strong>{" "}
+                buka satu kelompok, klik Buka di Gmail, centang kotak paling
+                atas, klik Select all conversations that match this search, lalu
+                Delete.
+              </li>
+              <li>
+                <strong className="font-semibold">Lewat Claude:</strong> centang
+                kelompoknya di sini, simpan, lalu balik ke session Claude. Yang
+                berbintang dan yang pernah lu balas nggak ikut kehapus.
+              </li>
+            </ul>
+          </details>
+        )}
+        {carried > 0 && !decisions && (
+          <p className="mt-4 max-w-prose rounded-lg bg-notice px-4 py-3 text-sm">
+            {formatNumber(carried)} centangan lu dari scan sebelumnya masih
+            kebawa, tapi belum disimpan.
+          </p>
+        )}
 
         <div
           role="group"
@@ -205,14 +251,14 @@ export function Review({
               title={BUCKETS[bucket].title}
               value={formatThreads(buckets[bucket])}
               unit="thread"
-              note={`${formatNumber(buckets[bucket].length)} pengirim`}
+              note={`${formatNumber(countSenders(buckets[bucket]))} pengirim`}
               pressed={view === bucket}
               onClick={() => setPicked(bucket)}
             />
           ))}
           <BucketButton
             title="Semua pengirim"
-            value={formatNumber(scan.senders.length)}
+            value={formatNumber(countSenders(scan.senders))}
             unit="pengirim"
             note="Penting dan nggak"
             pressed={view === "all"}
@@ -254,14 +300,16 @@ export function Review({
           <div className="mt-4">
             {!locked && (
               <div className="mb-2 flex flex-wrap gap-x-6">
-                <button
-                  type="button"
-                  onClick={() => setTrash(unsubIds, true)}
-                  disabled={frozen || unsubIds.every((id) => trash.has(id))}
-                  className={linkButton}
-                >
-                  Centang hapus semua yang Unsub
-                </button>
+                {unsubIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTrash(unsubIds, true)}
+                    disabled={frozen || unsubIds.every((id) => trash.has(id))}
+                    className={linkButton}
+                  >
+                    Centang hapus semua yang Unsub
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -292,20 +340,19 @@ export function Review({
               {BUCKETS[view].description}
             </p>
             <p className="mt-1 max-w-prose leading-relaxed text-pretty text-muted">
-              {by === "period" &&
-                "Periode dilihat dari kapan pengirimnya terakhir ngirim email. "}
-              Klik satu kelompok buat lihat isinya.
-              {buckets[view].some((s) => s.countAll === null) &&
-                " Tanda + artinya aslinya lebih banyak, karena belum dihitung sampai habis."}
+              Periodenya dilihat dari kapan pengirim terakhir ngirim email.
+              Pengirim yang paling rame dipecah per periode.
+              {buckets[view].some((s) => s.countEstimate !== undefined) &&
+                " Tanda ± artinya angkanya perkiraan."}
             </p>
-            {view === "offered" && !locked && (
+            {view === "hapus" && !locked && (
               <button
                 type="button"
-                onClick={() => setTrash(offeredIds, true)}
-                disabled={frozen || offeredIds.every((id) => trash.has(id))}
+                onClick={() => setTrash(safeIds, true)}
+                disabled={frozen || safeIds.every((id) => trash.has(id))}
                 className={linkButton}
               >
-                Centang semua saran hapus
+                Centang semua yang aman dihapus
               </button>
             )}
             <div className="mt-4">
@@ -320,7 +367,7 @@ export function Review({
                   by={by}
                   year={Number(scan.scannedAt.slice(0, 4))}
                   searching={needle !== ""}
-                  showReason={view === "check"}
+                  showReason={view !== "hapus"}
                   control={control}
                 />
               )}
@@ -393,12 +440,14 @@ export function Review({
                 </>
               ) : (
                 <>
-                  {counts.unsub} unsubscribe, {counts.spam} spam, {counts.keep}{" "}
-                  dibiarkan.{" "}
-                  {trashed.length > 0 && (
+                  {counts.unsub > 0 && `${counts.unsub} unsubscribe. `}
+                  {counts.spam > 0 && `${counts.spam} spam. `}
+                  {trashed.length === 0 ? (
+                    "Belum ada yang dicentang hapus. "
+                  ) : (
                     <strong className="font-semibold text-danger">
-                      Hapus {formatThreads(trashed)} thread dari {trashed.length}{" "}
-                      pengirim.{" "}
+                      Hapus {formatThreads(trashed)} thread dari{" "}
+                      {formatNumber(countSenders(trashed))} pengirim.{" "}
                     </strong>
                   )}
                   Belum disimpan.

@@ -105,6 +105,23 @@ test("laporan ketahuan kalau mengerjakan yang nggak disetujui", () => {
   );
 });
 
+test("alamat yang dipecah wajib punya rentang", () => {
+  const first = scan.senders[0];
+  const split = (range?: { after: string | null; before: string | null }) =>
+    parseJson(
+      JSON.stringify({
+        ...scan,
+        senders: [
+          { ...first, range: { after: "2026-01-01", before: null } },
+          { ...first, id: `${first.id}#2025`, range },
+        ],
+      }),
+      scanSchema,
+    ).ok;
+  assert.equal(split(), false);
+  assert.equal(split({ after: null, before: "2026-01-01" }), true);
+});
+
 test("JSON dengan BOM tetap terbaca, yang rusak kasih pesan", () => {
   assert.ok(parseJson(`\uFEFF${raw}`, scanSchema).ok);
   assert.equal(parseJson("{", scanSchema).ok, false);

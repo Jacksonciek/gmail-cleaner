@@ -4,6 +4,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { ReportView } from "@/components/report-view";
 import { Review } from "@/components/review";
 import { formatNumber, formatTime } from "@/lib/format";
+import { countSenders } from "@/lib/groups";
 import type { Scan } from "@/lib/schema";
 import { loadState, type FileProblem } from "@/lib/store";
 
@@ -16,7 +17,7 @@ export default function Page() {
 }
 
 async function Dashboard() {
-  const { scan, isSample, decisions, report, locked, problems } =
+  const { scan, isSample, decisions, previous, report, locked, problems } =
     await loadState();
 
   return (
@@ -44,6 +45,7 @@ async function Dashboard() {
           key={scan.scanId}
           scan={scan}
           decisions={decisions}
+          previous={previous}
           isSample={isSample}
           locked={locked}
         />
@@ -78,7 +80,7 @@ function Overview({ scan }: { scan: Scan }) {
   const figures = [
     { label: "Thread di inbox", value: scan.inbox.total },
     { label: "Belum dibaca", value: scan.inbox.unread },
-    { label: "Pengirim massal", value: scan.senders.length },
+    { label: "Pengirim massal", value: countSenders(scan.senders) },
   ];
   return (
     <section aria-labelledby="overview">

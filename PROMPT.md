@@ -28,7 +28,7 @@ Kerjakan dalam dua fase. Fase 1 cuma membaca. Fase 2 mengubah isi Gmail, dan bar
    - "spam" untuk pengirim yang mencurigakan atau menyamar. Link unsubscribe-nya jangan pernah diklik, karena itu ngasih tahu mereka kalau alamat gua aktif.
    Jangan merekomendasikan hapus di mana pun. Itu gua yang centang.
 5. Usulkan maksimal 8 label dari pola email yang benar-benar ada. Pakai label yang sudah gua punya kalau cocok.
-6. Tulis hasilnya ke data/scan.json. Formatnya ada di lib/schema.ts, contohnya di sample/scan.json. Kalau data/ masih berisi hasil lama, pindahkan dulu ke data/arsip-<scanId lama>/. Jalankan `npm run check` sampai lolos.
+6. Tulis hasilnya ke data/scan.json. Formatnya ada di lib/schema.ts, contohnya di sample/scan.json. Kalau data/ masih berisi hasil lama, pindahkan dulu ke data/arsip-<scanId lama>/, lalu salin decisions.json yang lama ke data/decisions-lama.json supaya centangan gua kebawa. Jalankan `npm run check` sampai lolos.
 7. Jalankan dashboard kalau http://localhost:3000 belum hidup, kasih gua link-nya, lalu berhenti. Gua yang pilih di sana.
 
 ## Fase 2: eksekusi, setelah gua ketik "gas"
@@ -50,9 +50,9 @@ Tulis data/report.json dari awal dan perbarui sepanjang jalan, supaya kalau sess
    - Arsipkan `in:inbox label:bersih-<cutoffDate>`, lalu cek ulang bahwa hasil pencariannya sudah kosong. Label itu jangan dihapus, gua pakai kalau mau membatalkan.
 5. Tandai semua email dibaca, kalau markRead true. Pakai cara massal yang sama di Gmail web. Kerjakan setelah langkah 1 sampai 4, karena setelah itu nggak ketahuan lagi mana yang belum pernah gua baca.
 6. Hapus, kalau `trash` ada isinya:
-   - Bikin label "hapus-<cutoffDate>" dan tempelkan ke semua thread dari alamat pengirim di `trash`, termasuk yang sudah diarsip. Cocokkan alamat lengkapnya, jangan cuma nama atau domain.
+   - Bikin label "hapus-<cutoffDate>" dan tempelkan ke semua thread dari alamat pengirim di `trash`, termasuk yang sudah diarsip. Cocokkan alamat lengkapnya, jangan cuma nama atau domain. Kalau pengirimnya punya `range` di data/scan.json, cuma email di rentang tanggal itu yang boleh ditempeli. Email di luar rentang jangan disentuh.
    - Lepas label itu dari thread yang ada bintangnya, yang pernah gua balas, atau yang berisi pesan dari alamat lain di luar `trash`.
-   - Kasih tahu gua jumlah per pengirim beserta 3 contoh subjek, dan bilang kalau isinya bisa gua lihat dulu di label itu. Kalau ada pengirim yang jumlahnya jauh lebih banyak dari countAll atau isinya ternyata struk, bank, atau email penting, sebutkan paling atas. Lalu berhenti dan tunggu.
+   - Kasih tahu gua jumlah per pengirim beserta 3 contoh subjek, dan bilang kalau isinya bisa gua lihat dulu di label itu. Kalau ada pengirim yang jumlahnya jauh lebih banyak dari countAll atau countEstimate, atau isinya ternyata struk, bank, atau email penting, sebutkan paling atas. Lalu berhenti dan tunggu.
    - Setelah gua ketik "hapus", pindahkan semua yang masih berlabel itu ke Trash. Kalau gua sebut pengirim yang batal, lepas dulu labelnya. Kalau jumlahnya ratusan, pakai pilih semua di Gmail web.
    - Cek ulang bahwa label itu sudah kosong di luar Trash, lalu isi trashed di laporan.
 

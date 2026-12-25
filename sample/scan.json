@@ -21,7 +21,9 @@
       "lastAt": "2026-12-24",
       "sampleSubject": "Flash sale jam 12 siang, diskon sampai 80%",
       "recommendation": "unsub",
-      "reason": "Promo harian, hampir nggak pernah dibuka."
+      "reason": "Promo harian, hampir nggak pernah dibuka.",
+      "topic": "Belanja",
+      "verdict": "hapus"
     },
     {
       "id": "pesanan@tokokilat.example",
@@ -34,7 +36,9 @@
       "lastAt": "2026-12-21",
       "sampleSubject": "Pesanan kamu sudah dikirim",
       "recommendation": "keep",
-      "reason": "Status pesanan dan struk, alamatnya beda dari promo."
+      "reason": "Status pesanan dan struk, alamatnya beda dari promo.",
+      "topic": "Belanja",
+      "verdict": "cek"
     },
     {
       "id": "hai@kopisenja.example",
@@ -47,7 +51,9 @@
       "lastAt": "2026-12-23",
       "sampleSubject": "Beli 1 gratis 1 khusus hari ini",
       "recommendation": "unsub",
-      "reason": "Promo, 44 dari 46 belum dibaca."
+      "reason": "Promo, 44 dari 46 belum dibaca.",
+      "topic": "Belanja",
+      "verdict": "hapus"
     },
     {
       "id": "digest@karirpintar.example",
@@ -60,7 +66,9 @@
       "lastAt": "2026-12-24",
       "sampleSubject": "12 lowongan baru yang cocok buat kamu",
       "recommendation": "unsub",
-      "reason": "Notifikasi lowongan harian, jarang dibuka."
+      "reason": "Notifikasi lowongan harian, jarang dibuka.",
+      "topic": "Lowongan",
+      "verdict": "hapus"
     },
     {
       "id": "surat@mingguanteknologi.example",
@@ -73,7 +81,29 @@
       "lastAt": "2026-12-20",
       "sampleSubject": "Edisi 214: yang ramai minggu ini",
       "recommendation": "keep",
-      "reason": "Newsletter, tapi 11 dari 13 edisi dibaca."
+      "reason": "Newsletter, tapi 11 dari 13 edisi dibaca.",
+      "topic": "Newsletter",
+      "verdict": "cek"
+    },
+    {
+      "id": "notif@temanlama.example#2025",
+      "name": "TemanLama",
+      "address": "notif@temanlama.example",
+      "category": "sosial",
+      "count90d": 0,
+      "unread90d": 0,
+      "countAll": null,
+      "lastAt": "2025-12-31",
+      "sampleSubject": "Ada 9 notifikasi yang belum kamu lihat",
+      "recommendation": "unsub",
+      "reason": "Notifikasi sosial, nggak satu pun dibuka.",
+      "topic": "Sosmed",
+      "verdict": "hapus",
+      "countEstimate": 800,
+      "range": {
+        "after": null,
+        "before": "2026-01-01"
+      }
     },
     {
       "id": "notif@temanlama.example",
@@ -86,7 +116,14 @@
       "lastAt": "2026-12-22",
       "sampleSubject": "Ada 9 notifikasi yang belum kamu lihat",
       "recommendation": "unsub",
-      "reason": "Notifikasi sosial, nggak satu pun dibuka."
+      "reason": "Notifikasi sosial, nggak satu pun dibuka.",
+      "topic": "Sosmed",
+      "verdict": "hapus",
+      "countEstimate": 250,
+      "range": {
+        "after": "2026-01-01",
+        "before": null
+      }
     },
     {
       "id": "info@banknusa.example",
@@ -99,7 +136,9 @@
       "lastAt": "2026-12-23",
       "sampleSubject": "Notifikasi transaksi rekening ****",
       "recommendation": "keep",
-      "reason": "Email bank, masuk daftar yang nggak boleh disentuh."
+      "reason": "Email bank, masuk daftar yang nggak boleh disentuh.",
+      "topic": "Bank",
+      "verdict": "simpan"
     },
     {
       "id": "hadiah@undian-resmi.example",
@@ -112,7 +151,9 @@
       "lastAt": "2026-12-19",
       "sampleSubject": "Selamat, akun Anda terpilih sebagai pemenang",
       "recommendation": "spam",
-      "reason": "Mirip penipuan. Link di dalamnya jangan diklik."
+      "reason": "Mirip penipuan. Link di dalamnya jangan diklik.",
+      "topic": "Penipuan",
+      "verdict": "hapus"
     },
     {
       "id": "info@gameklasik.example",
@@ -125,7 +166,9 @@
       "lastAt": "2025-03-11",
       "sampleSubject": "Event akhir pekan, hadiah berlimpah",
       "recommendation": "keep",
-      "reason": "Sudah berhenti mengirim, tinggal email lamanya."
+      "reason": "Sudah berhenti mengirim, tinggal email lamanya.",
+      "topic": "Game",
+      "verdict": "hapus"
     }
   ],
   "labels": [

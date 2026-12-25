@@ -1,4 +1,4 @@
-import { sumThreads } from "./groups";
+import { sumThreads } from "./groups.ts";
 import type { Sender } from "./schema";
 
 export function formatNumber(value: number): string {
@@ -26,8 +26,26 @@ export function formatTime(timestamp: string): string {
   });
 }
 
-/** Pakai "+" kalau ada pengirim yang belum dihitung sampai habis. */
+/**
+ * "±" kalau ada yang diperkirakan, "+" kalau ada yang belum dihitung sampai
+ * habis. Perkiraan dibulatkan supaya nggak kelihatan lebih pasti dari aslinya.
+ */
 export function formatThreads(senders: Sender[]): string {
-  const exact = senders.every((s) => s.countAll !== null);
-  return `${formatNumber(sumThreads(senders))}${exact ? "" : "+"}`;
+  const total = sumThreads(senders);
+  const open = senders.filter((s) => s.countAll === null);
+  if (open.length === 0) return formatNumber(total);
+  if (open.some((s) => s.countEstimate === undefined)) {
+    return `${formatNumber(total)}+`;
+  }
+  const step = total < 100 ? 1 : total < 1000 ? 10 : 100;
+  return `±${formatNumber(Math.round(total / step) * step)}`;
+}
+
+/** "2021–2022", "sampai 2020", atau "sejak 2026". */
+export function formatRange({ after, before }: NonNullable<Sender["range"]>) {
+  const from = after && Number(after.slice(0, 4));
+  // before nggak ikut dihitung, jadi 2023-01-01 artinya sampai akhir 2022.
+  const to = before && new Date(Date.parse(before) - 1).getUTCFullYear();
+  if (from && to) return from === to ? `${from}` : `${from}–${to}`;
+  return to ? `sampai ${to}` : from ? `sejak ${from}` : "";
 }

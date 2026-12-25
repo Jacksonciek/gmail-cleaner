@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groupSenders, splitBuckets, sumThreads, topNames } from "./groups.ts";
+import {
+  countSenders,
+  groupSenders,
+  nestSenders,
+  splitByVerdict,
+  sumThreads,
+  topNames,
+} from "./groups.ts";
 import type { Sender } from "./schema.ts";
 
 function sender(id: string, overrides: Partial<Sender> = {}): Sender {
@@ -21,24 +28,47 @@ function sender(id: string, overrides: Partial<Sender> = {}): Sender {
 }
 const ids = (senders: Sender[]) => senders.map((s) => s.id);
 
-test("dibagi menurut centangan user dan saran Claude", () => {
-  const senders = [
-    sender("a", { suggestTrash: true }),
-    sender("b", { suggestTrash: false }),
-    sender("c", { suggestTrash: true }),
+test("dibagi menurut penilaian, yang belum dinilai masuk cek", () => {
+  const buckets = splitByVerdict([
+    sender("a", { verdict: "hapus" }),
+    sender("b", { verdict: "simpan" }),
+    sender("c", { verdict: "cek" }),
     sender("d"),
-  ];
-  const buckets = splitBuckets(senders, new Set(["a", "b"]));
-  assert.deepEqual(ids(buckets.ready), ["a"]);
-  assert.deepEqual(ids(buckets.check), ["b"]);
-  assert.deepEqual(ids(buckets.offered), ["c"]);
+  ]);
+  assert.deepEqual(ids(buckets.hapus), ["a"]);
+  assert.deepEqual(ids(buckets.cek), ["c", "d"]);
+  assert.deepEqual(ids(buckets.simpan), ["b"]);
 });
 
-test("tanpa saran, semua yang dicentang dianggap siap", () => {
-  const buckets = splitBuckets([sender("a"), sender("b")], new Set(["a"]));
-  assert.deepEqual(ids(buckets.ready), ["a"]);
-  assert.deepEqual(buckets.check, []);
-  assert.deepEqual(buckets.offered, []);
+test("periode berisi jenis, dan sebaliknya", () => {
+  const senders = [
+    sender("a", { topic: "Belanja", lastAt: "2019-01-01" }),
+    sender("b", { topic: "Bank", lastAt: "2019-01-01", countAll: 5 }),
+    sender("c", { topic: "Belanja", lastAt: "2026-01-01" }),
+  ];
+  const labels = (by: "period" | "topic") =>
+    nestSenders(senders, by, 2026).map((g) => [
+      g.label,
+      g.groups.map((inner) => inner.label),
+    ]);
+  assert.deepEqual(labels("period"), [
+    ["2020 atau sebelumnya", ["Bank", "Belanja"]],
+    ["2026", ["Belanja"]],
+  ]);
+  assert.deepEqual(labels("topic"), [
+    ["Bank", ["2020 atau sebelumnya"]],
+    ["Belanja", ["2020 atau sebelumnya", "2026"]],
+  ]);
+});
+
+test("pengirim yang dipecah dihitung satu, perkiraan ikut dijumlah", () => {
+  const address = "a@toko.example";
+  const parts = [
+    sender("lama", { address, countAll: null, countEstimate: 120 }),
+    sender("baru", { address, countAll: 3 }),
+  ];
+  assert.equal(countSenders(parts), 1);
+  assert.equal(sumThreads(parts), 123);
 });
 
 test("periode urut dari yang paling lama, dan yang kosong nggak muncul", () => {

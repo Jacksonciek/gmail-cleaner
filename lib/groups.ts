@@ -1,38 +1,26 @@
-import type { Sender } from "./schema";
+import type { Sender, Verdict } from "./schema";
 
-/**
- * Pengirim dibagi tiga berdasarkan yang sudah disimpan user:
- *   ready    dicentang hapus, dan Claude setuju
- *   check    dicentang hapus, tapi Claude nggak menyarankan
- *   offered  disarankan Claude, tapi belum dicentang
- */
-export type Bucket = "ready" | "check" | "offered";
 export type GroupBy = "period" | "topic";
 export type SenderGroup = { label: string; senders: Sender[] };
 
-/** Total sepanjang waktu, atau minimal yang 90 hari kalau belum dihitung. */
+/** Total sepanjang waktu, perkiraannya, atau minimal yang 90 hari. */
 export function threads(sender: Sender): number {
-  return sender.countAll ?? sender.count90d;
+  return sender.countAll ?? sender.countEstimate ?? sender.count90d;
 }
 
 export function sumThreads(senders: Sender[]): number {
   return senders.reduce((sum, sender) => sum + threads(sender), 0);
 }
 
-export function splitBuckets(
-  senders: Sender[],
-  trash: ReadonlySet<string>,
-): Record<Bucket, Sender[]> {
-  // Tanpa saran sama sekali, "Claude nggak menyarankan" nggak ada artinya.
-  const rated = senders.some((s) => s.suggestTrash);
-  const result: Record<Bucket, Sender[]> = { ready: [], check: [], offered: [] };
-  for (const sender of senders) {
-    if (trash.has(sender.id)) {
-      result[rated && !sender.suggestTrash ? "check" : "ready"].push(sender);
-    } else if (sender.suggestTrash) {
-      result.offered.push(sender);
-    }
-  }
+/** Pengirim yang dipecah per periode tetap dihitung satu. */
+export function countSenders(senders: Sender[]): number {
+  return new Set(senders.map((s) => s.address)).size;
+}
+
+/** Yang belum dinilai masuk "cek", supaya nggak ada yang kelewat. */
+export function splitByVerdict(senders: Sender[]): Record<Verdict, Sender[]> {
+  const result: Record<Verdict, Sender[]> = { hapus: [], cek: [], simpan: [] };
+  for (const sender of senders) result[sender.verdict ?? "cek"].push(sender);
   return result;
 }
 
@@ -56,7 +44,8 @@ function topicOf(sender: Sender): string {
 
 /**
  * Periode dihitung dari kapan pengirimnya terakhir kirim email, bukan dari
- * tanggal tiap email. Di dalam kelompok, yang emailnya paling banyak di atas.
+ * tanggal tiap email, kecuali untuk pengirim yang dipecah per periode. Di dalam
+ * kelompok, yang emailnya paling banyak di atas.
  */
 export function groupSenders(
   senders: Sender[],
@@ -83,6 +72,19 @@ export function groupSenders(
   return by === "period"
     ? result
     : result.sort((a, b) => sumThreads(b.senders) - sumThreads(a.senders));
+}
+
+/** Kelompok bertingkat: periode berisi jenis, atau sebaliknya. */
+export function nestSenders(
+  senders: Sender[],
+  by: GroupBy,
+  year: number,
+): (SenderGroup & { groups: SenderGroup[] })[] {
+  const inner = by === "period" ? "topic" : "period";
+  return groupSenders(senders, by, year).map((group) => ({
+    ...group,
+    groups: groupSenders(group.senders, inner, year),
+  }));
 }
 
 /** Nama teratas. Alamat berbeda dengan nama yang sama cuma disebut sekali. */

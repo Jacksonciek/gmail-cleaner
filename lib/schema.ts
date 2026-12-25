@@ -24,8 +24,15 @@ export const CATEGORIES = [
 export const CHOICES = ["unsub", "keep", "spam"] as const;
 export type Choice = (typeof CHOICES)[number];
 
+/** Penilaian Claude: aman dihapus, dicek dulu, atau sebaiknya disimpan. */
+export const VERDICTS = ["hapus", "cek", "simpan"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
 export const senderSchema = z.strictObject({
-  /** Unik per pengirim. Pakai alamat emailnya. */
+  /**
+   * Pakai alamat emailnya. Kalau dipecah per periode, bagian terbaru tetap
+   * pakai alamat, bagian lama ditambah periodenya: "a@b.example#2021-2022".
+   */
   id: z.string().min(1),
   name: z.string().min(1),
   address: z.string().min(1),
@@ -39,17 +46,25 @@ export const senderSchema = z.strictObject({
    * null kalau belum dihitung sampai habis.
    */
   countAll: count.nullable(),
+  /** Perkiraan dari contoh email, cuma diisi kalau countAll null. */
+  countEstimate: count.optional(),
+  /**
+   * Cuma email di rentang tanggal ini. Dipakai buat memecah pengirim yang rame,
+   * supaya email lamanya bisa dihapus tanpa menyentuh yang baru. Artinya sama
+   * dengan pencarian Gmail: after ikut dihitung, before nggak.
+   */
+  range: z
+    .strictObject({ after: day.nullable(), before: day.nullable() })
+    .optional(),
+  /** Untuk bagian lama dari pengirim yang dipecah, hari terakhir periodenya. */
   lastAt: day,
-  /** Satu contoh subjek. Samarkan kode OTP dan nomor rekening. */
+  /** Satu contoh subjek, boleh kosong. Samarkan kode OTP dan nomor rekening. */
   sampleSubject: z.string(),
   recommendation: z.enum(CHOICES),
   /** Satu kalimat pendek, kenapa direkomendasikan begitu. */
   reason: z.string().min(1),
-  /**
-   * true kalau menurut Claude semua email dari alamat ini aman dihapus. Cuma
-   * saran, yang mencentang tetap user. Diisi kalau user minta pendapat.
-   */
-  suggestTrash: z.boolean().optional(),
+  /** Cuma saran, yang mencentang tetap user. Diisi kalau user minta pendapat. */
+  verdict: z.enum(VERDICTS).optional(),
   /** Nama kelompok di dashboard, misalnya "Belanja". Tanpa ini dipakai category. */
   topic: z.string().min(1).optional(),
 });
@@ -82,7 +97,16 @@ export const scanSchema = z
   })
   .superRefine((scan, ctx) => {
     const seen = new Set<string>();
+    const perAddress = Map.groupBy(scan.senders, (s) => s.address);
     scan.senders.forEach((sender, i) => {
+      // Tanpa rentang, menghapus satu bagian ikut menghapus bagian lainnya.
+      if (!sender.range && perAddress.get(sender.address)!.length > 1) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["senders", i, "range"],
+          message: `"${sender.address}" muncul lebih dari sekali, jadi range wajib diisi`,
+        });
+      }
       if (seen.has(sender.id)) {
         ctx.addIssue({
           code: "custom",

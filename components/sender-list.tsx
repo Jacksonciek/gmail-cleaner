@@ -1,12 +1,27 @@
 import { useMemo, useState } from "react";
-import { formatDay, formatNumber, formatThreads } from "@/lib/format";
+import {
+  formatDay,
+  formatNumber,
+  formatRange,
+  formatThreads,
+} from "@/lib/format";
 import { threads } from "@/lib/groups";
-import { CATEGORIES, type Choice, type Sender } from "@/lib/schema";
+import {
+  CATEGORIES,
+  type Choice,
+  type Sender,
+  type Verdict,
+} from "@/lib/schema";
 
 const CHOICE_LABEL: Record<Choice, string> = {
   keep: "Biarkan",
   unsub: "Unsub",
   spam: "Spam",
+};
+const VERDICT_LABEL: Record<Verdict, string> = {
+  hapus: "Aman dihapus.",
+  cek: "Cek dulu.",
+  simpan: "Simpan aja.",
 };
 const CHOICE_ORDER: Choice[] = ["keep", "unsub", "spam"];
 const CHOICE_CHECKED: Record<Choice, string> = {
@@ -139,21 +154,22 @@ function SenderRow({
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-semibold">{sender.name}</span>
           <span className="break-all text-sm text-muted">{sender.address}</span>
+          {sender.range && (
+            <span className="text-sm font-medium">
+              {formatRange(sender.range)}
+            </span>
+          )}
         </p>
         <p className="truncate text-sm" title={sender.sampleSubject}>
           {sender.sampleSubject}
         </p>
         <p className="mt-1 text-sm text-muted">
           <span className="font-medium text-ink">
-            Saran: {CHOICE_LABEL[sender.recommendation].toLowerCase()}.
+            {sender.verdict
+              ? VERDICT_LABEL[sender.verdict]
+              : `Saran: ${CHOICE_LABEL[sender.recommendation].toLowerCase()}.`}
           </span>{" "}
           {sender.reason}
-          {sender.suggestTrash && (
-            <span className="font-medium text-ink">
-              {" "}
-              Menurut Claude boleh dihapus.
-            </span>
-          )}
         </p>
       </div>
 

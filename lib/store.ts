@@ -52,6 +52,8 @@ export type State = {
   scan: Scan | null;
   isSample: boolean;
   decisions: Decisions | null;
+  /** Pilihan dari scan sebelumnya, buat isi awal. Belum dianggap tersimpan. */
+  previous: Decisions | null;
   report: Report | null;
   /** true begitu Fase 2 mulai, supaya keputusan nggak berubah di tengah jalan. */
   locked: boolean;
@@ -61,9 +63,10 @@ export type State = {
 export async function loadState(): Promise<State> {
   await assertLocal();
 
-  const [scan, decisions, report] = await Promise.all([
+  const [scan, decisions, previous, report] = await Promise.all([
     readData("scan.json", scanSchema),
     readData("decisions.json", decisionsSchema),
+    readData("decisions-lama.json", decisionsSchema),
     readData("report.json", reportSchema),
   ]);
 
@@ -74,6 +77,7 @@ export async function loadState(): Promise<State> {
       scan: sample.ok ? sample.value : null,
       isSample: true,
       decisions: null,
+      previous: null,
       report: null,
       locked: false,
       problems: sample.ok
@@ -86,6 +90,7 @@ export async function loadState(): Promise<State> {
     scan: null,
     isSample: false,
     decisions: null,
+    previous: null,
     report: null,
     locked: false,
     problems: [],
@@ -106,6 +111,14 @@ export async function loadState(): Promise<State> {
     } else {
       state.problems.push({ file: "data/decisions.json", problems });
     }
+  }
+
+  if (previous?.ok) state.previous = previous.value;
+  else if (previous) {
+    state.problems.push({
+      file: "data/decisions-lama.json",
+      problems: previous.problems,
+    });
   }
 
   if (report) {
