@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 /**
- * Format tiga file di folder data/:
+ * Format empat file di folder data/:
  *   scan.json       ditulis Claude di Fase 1
  *   decisions.json  ditulis dashboard waktu tombol simpan ditekan
  *   report.json     ditulis Claude selama Fase 2
+ *   progress.json   ditulis dashboard selama user menghapus sendiri di Gmail
  * Contoh isi scan.json ada di sample/scan.json.
  */
 
@@ -144,6 +145,23 @@ export const decisionsSchema = z.strictObject({
   markRead: z.boolean(),
 });
 export type Decisions = z.infer<typeof decisionsSchema>;
+
+/** Catatan waktu user menghapus sendiri di Gmail. Claude nggak memakainya. */
+export const progressSchema = z.strictObject({
+  scanId: z.string().min(1),
+  /** Cuma centangan yang diubah user. Bawaannya ada di isPicked. */
+  picked: z.record(z.string(), z.boolean()),
+  /** Pengirim yang kata user emailnya sudah dihapus. */
+  done: z.record(z.string(), z.boolean()),
+});
+export type Progress = z.infer<typeof progressSchema>;
+
+export const progressPatchSchema = z.strictObject({
+  field: z.enum(["picked", "done"]),
+  ids: z.array(z.string()).min(1),
+  value: z.boolean(),
+});
+export type ProgressPatch = z.infer<typeof progressPatchSchema>;
 
 export const reportSchema = z.strictObject({
   scanId: z.string().min(1),

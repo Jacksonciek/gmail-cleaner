@@ -2,8 +2,10 @@ import type { Sender } from "./schema";
 
 /** Pencarian yang kepanjangan bisa ditolak Gmail, jadi dipotong segini. */
 const MAX_QUERY = 1000;
+const NOT_STARRED = " -is:starred";
 
-function term({ address, range }: Sender): string {
+/** Pencarian Gmail yang isinya semua email dari satu pengirim. */
+export function senderQuery({ address, range }: Sender): string {
   const date = (day: string) => day.replaceAll("-", "/");
   if (!range?.after && !range?.before) return `from:${address}`;
   const parts = [`from:${address}`];
@@ -12,23 +14,31 @@ function term({ address, range }: Sender): string {
   return `(${parts.join(" ")})`;
 }
 
-/** Pencarian Gmail yang isinya persis email dari pengirim-pengirim ini. */
-export function gmailQueries(senders: Sender[]): string[] {
-  const chunks: string[][] = [];
+export type DeleteBatch = { query: string; senders: Sender[] };
+
+/**
+ * Pencarian Gmail yang hasilnya tinggal dipilih semua lalu dihapus. Isinya
+ * persis email dari pengirim-pengirim ini, kecuali yang berbintang. Kalau
+ * kepanjangan, dibagi jadi beberapa bagian.
+ */
+export function deleteBatches(senders: Sender[]): DeleteBatch[] {
+  const batches: Sender[][] = [];
   let length = 0;
   for (const sender of senders) {
-    const next = term(sender);
-    if (chunks.length === 0 || length + next.length + 1 > MAX_QUERY) {
-      chunks.push([]);
-      length = 2;
+    const added = senderQuery(sender).length + 1;
+    if (batches.length === 0 || length + added > MAX_QUERY) {
+      batches.push([]);
+      length = 2 + NOT_STARRED.length;
     }
-    chunks.at(-1)!.push(next);
-    length += next.length + 1;
+    batches.at(-1)!.push(sender);
+    length += added;
   }
-  // Kurung kurawal artinya "salah satu dari ini".
-  return chunks.map((terms) =>
-    terms.length === 1 ? terms[0] : `{${terms.join(" ")}}`,
-  );
+  return batches.map((batch) => {
+    const terms = batch.map(senderQuery);
+    // Kurung kurawal artinya "salah satu dari ini".
+    const from = terms.length === 1 ? terms[0] : `{${terms.join(" ")}}`;
+    return { query: from + NOT_STARRED, senders: batch };
+  });
 }
 
 export function gmailUrl(query: string): string {

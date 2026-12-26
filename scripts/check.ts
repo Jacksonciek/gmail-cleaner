@@ -6,6 +6,7 @@ import {
   decisionProblems,
   decisionsSchema,
   parseJson,
+  progressSchema,
   reportProblems,
   reportSchema,
   scanSchema,
@@ -42,11 +43,13 @@ async function load<T>(file: string, schema: z.ZodType<T>) {
 const scan = await load("scan.json", scanSchema);
 const decisions = await load("decisions.json", decisionsSchema);
 const report = await load("report.json", reportSchema);
+const progress = await load("progress.json", progressSchema);
 
 if (scan) {
   print("scan.json", []);
   if (decisions) print("decisions.json", decisionProblems(scan, decisions));
   if (report) print("report.json", reportProblems(scan, decisions, report));
+  if (progress) print("progress.json", []);
 } else {
   failed = true;
   console.log("GAGAL  scan.json yang valid wajib ada");

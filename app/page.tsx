@@ -17,8 +17,16 @@ export default function Page() {
 }
 
 async function Dashboard() {
-  const { scan, isSample, decisions, previous, report, locked, problems } =
-    await loadState();
+  const {
+    scan,
+    isSample,
+    decisions,
+    previous,
+    report,
+    progress,
+    locked,
+    problems,
+  } = await loadState();
 
   return (
     <div className="space-y-10">
@@ -46,6 +54,7 @@ async function Dashboard() {
           scan={scan}
           decisions={decisions}
           previous={previous}
+          progress={progress}
           isSample={isSample}
           locked={locked}
         />
@@ -78,32 +87,30 @@ function Problem({ file, problems }: FileProblem) {
 
 function Overview({ scan }: { scan: Scan }) {
   const figures = [
-    { label: "Thread di inbox", value: scan.inbox.total },
-    { label: "Belum dibaca", value: scan.inbox.unread },
-    { label: "Pengirim", value: countSenders(scan.senders) },
+    { label: "thread", value: scan.inbox.total },
+    { label: "belum dibaca", value: scan.inbox.unread },
+    { label: "pengirim", value: countSenders(scan.senders) },
   ];
   return (
     <section aria-labelledby="overview">
       <h1 id="overview" className="text-3xl font-semibold text-balance">
         Isi inbox lu
       </h1>
-      <dl className="mt-5 grid grid-cols-3 gap-x-4 sm:gap-x-6">
+      <p className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-lg text-muted">
         {figures.map((figure) => (
-          <div key={figure.label} className="flex flex-col-reverse justify-end">
-            <dt className="text-sm leading-snug text-muted sm:text-base">
-              {figure.label}
-            </dt>
-            <dd className="text-2xl font-semibold tabular-nums sm:text-4xl">
+          <span key={figure.label}>
+            <span className="font-semibold tabular-nums text-ink">
               {figure.value === null ? (
                 <span title="Nggak bisa dipastikan">?</span>
               ) : (
                 formatNumber(figure.value)
               )}
-            </dd>
-          </div>
+            </span>{" "}
+            {figure.label}
+          </span>
         ))}
-      </dl>
-      <details className="mt-4 text-sm">
+      </p>
+      <details className="mt-1 text-sm">
         <summary className="w-fit cursor-pointer py-2 text-muted underline-offset-4 hover:underline">
           Scan {formatTime(scan.scannedAt)}
           {!scan.complete && ", belum lengkap"}

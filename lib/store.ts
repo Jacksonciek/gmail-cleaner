@@ -3,15 +3,18 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { headers } from "next/headers";
 import type { z } from "zod";
+import { emptyProgress } from "./progress";
 import {
   decisionProblems,
   decisionsSchema,
   parseJson,
+  progressSchema,
   reportProblems,
   reportSchema,
   scanSchema,
   type Decisions,
   type Parsed,
+  type Progress,
   type Report,
   type Scan,
 } from "./schema";
@@ -55,6 +58,8 @@ export type State = {
   /** Pilihan dari scan sebelumnya, buat isi awal. Belum dianggap tersimpan. */
   previous: Decisions | null;
   report: Report | null;
+  /** Catatan hapus sendiri. Catatan untuk scan lain dianggap kosong. */
+  progress: Progress;
   /** true begitu Fase 2 mulai, supaya keputusan nggak berubah di tengah jalan. */
   locked: boolean;
   problems: FileProblem[];
@@ -63,11 +68,12 @@ export type State = {
 export async function loadState(): Promise<State> {
   await assertLocal();
 
-  const [scan, decisions, previous, report] = await Promise.all([
+  const [scan, decisions, previous, report, progress] = await Promise.all([
     readData("scan.json", scanSchema),
     readData("decisions.json", decisionsSchema),
     readData("decisions-lama.json", decisionsSchema),
     readData("report.json", reportSchema),
+    readData("progress.json", progressSchema),
   ]);
 
   if (scan === null) {
@@ -79,6 +85,7 @@ export async function loadState(): Promise<State> {
       decisions: null,
       previous: null,
       report: null,
+      progress: emptyProgress(""),
       locked: false,
       problems: sample.ok
         ? []
@@ -92,6 +99,7 @@ export async function loadState(): Promise<State> {
     decisions: null,
     previous: null,
     report: null,
+    progress: emptyProgress(""),
     locked: false,
     problems: [],
   };
@@ -101,6 +109,18 @@ export async function loadState(): Promise<State> {
     return state;
   }
   state.scan = scan.value;
+  state.progress = emptyProgress(scan.value.scanId);
+
+  if (progress?.ok) {
+    if (progress.value.scanId === scan.value.scanId) {
+      state.progress = progress.value;
+    }
+  } else if (progress) {
+    state.problems.push({
+      file: "data/progress.json",
+      problems: progress.problems,
+    });
+  }
 
   if (decisions) {
     const problems = decisions.ok
@@ -136,13 +156,19 @@ export async function loadState(): Promise<State> {
   return state;
 }
 
-export async function writeDecisions(decisions: Decisions) {
+async function writeData(name: string, value: unknown) {
   await mkdir(dataDir, { recursive: true });
-  const target = path.join(dataDir, "decisions.json");
+  const target = path.join(dataDir, name);
   const temp = `${target}.${process.pid}.tmp`;
-  await writeFile(temp, `${JSON.stringify(decisions, null, 2)}\n`, "utf8");
+  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
   await rename(temp, target);
 }
+
+export const writeDecisions = (decisions: Decisions) =>
+  writeData("decisions.json", decisions);
+
+export const writeProgress = (progress: Progress) =>
+  writeData("progress.json", progress);
 
 export async function readPrompt(): Promise<string> {
   await assertLocal();

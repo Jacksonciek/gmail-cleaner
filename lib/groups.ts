@@ -74,16 +74,32 @@ export function groupSenders(
     : result.sort((a, b) => sumThreads(b.senders) - sumThreads(a.senders));
 }
 
-/** Kelompok bertingkat: periode berisi jenis, atau sebaliknya. */
+export const SMALL_LABEL = "Kecil-kecil";
+
+/** Kelompok kecil digabung di urutan terakhir, supaya bisa dihapus sekaligus. */
+function mergeSmall(groups: SenderGroup[], below: number): SenderGroup[] {
+  const small = groups.filter((g) => sumThreads(g.senders) < below);
+  if (small.length < 2) return groups;
+  return [
+    ...groups.filter((g) => !small.includes(g)),
+    { label: SMALL_LABEL, senders: small.flatMap((g) => g.senders) },
+  ];
+}
+
+/**
+ * Kelompok bertingkat: periode berisi jenis, atau sebaliknya. Kelompok dalam
+ * yang isinya di bawah mergeBelow thread digabung jadi satu.
+ */
 export function nestSenders(
   senders: Sender[],
   by: GroupBy,
   year: number,
+  mergeBelow = 0,
 ): (SenderGroup & { groups: SenderGroup[] })[] {
   const inner = by === "period" ? "topic" : "period";
   return groupSenders(senders, by, year).map((group) => ({
     ...group,
-    groups: groupSenders(group.senders, inner, year),
+    groups: mergeSmall(groupSenders(group.senders, inner, year), mergeBelow),
   }));
 }
 

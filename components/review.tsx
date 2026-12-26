@@ -1,15 +1,29 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
-import { saveDecisions } from "@/app/actions";
-import { SenderGroups, type TrashControl } from "@/components/sender-groups";
+import {
+  useMemo,
+  useOptimistic,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
+import { saveDecisions, saveProgress } from "@/app/actions";
+import { SenderGroups } from "@/components/sender-groups";
 import { SenderList } from "@/components/sender-list";
 import { formatDay, formatNumber, formatThreads } from "@/lib/format";
-import { countSenders, splitByVerdict, type GroupBy } from "@/lib/groups";
+import {
+  countSenders,
+  splitByVerdict,
+  sumThreads,
+  type GroupBy,
+} from "@/lib/groups";
+import { applyPatch, isDone, isPicked, todo } from "@/lib/progress";
 import {
   VERDICTS,
   type Choice,
   type Decisions,
+  type Progress,
+  type ProgressPatch,
   type Scan,
   type Sender,
   type Verdict,
@@ -29,7 +43,7 @@ const BUCKETS: Record<Verdict, { title: string; description: string }> = {
   cek: {
     title: "Cek dulu",
     description:
-      "Isinya campur atau masih baru, jadi mungkin masih kepakai. Alasannya ada di tiap pengirim.",
+      "Isinya campur atau masih baru, jadi mungkin masih kepakai. Centang yang mau dihapus, alasannya ada di tiap pengirim.",
   },
   simpan: {
     title: "Simpan aja",
@@ -99,12 +113,14 @@ export function Review({
   scan,
   decisions,
   previous,
+  progress: savedProgress,
   isSample,
   locked,
 }: {
   scan: Scan;
   decisions: Decisions | null;
   previous: Decisions | null;
+  progress: Progress;
   isSample: boolean;
   locked: boolean;
 }) {
@@ -115,11 +131,15 @@ export function Review({
   const [carried] = useState(() => (decisions ? 0 : draft.trash.length));
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const [progress, showPatch] = useOptimistic(savedProgress, applyPatch);
+  const [progressError, setProgressError] = useState<string | null>(null);
+  const [, startProgress] = useTransition();
   const [query, setQuery] = useState("");
   const [by, setBy] = useState<GroupBy>("period");
   const [picked, setPicked] = useState<Verdict | "all" | null>(null);
 
-  const frozen = !useReady() || locked;
+  const ready = useReady();
+  const frozen = !ready || locked;
   const saved = decisions !== null && sameDraft(draft, decisions);
 
   const counts = useMemo(() => {
@@ -130,6 +150,15 @@ export function Review({
 
   const buckets = useMemo(() => splitByVerdict(scan.senders), [scan.senders]);
   const filled = VERDICTS.filter((v) => buckets[v].length > 0);
+  /** Yang sudah dihapus user nggak dihitung lagi. */
+  const left = useMemo(() => {
+    const open = (list: Sender[]) => list.filter((s) => !isDone(s, progress));
+    return {
+      hapus: open(buckets.hapus),
+      cek: open(buckets.cek),
+      simpan: open(buckets.simpan),
+    };
+  }, [buckets, progress]);
   const view =
     picked === "all" || (picked && filled.includes(picked))
       ? picked
@@ -140,7 +169,7 @@ export function Review({
   const unsubIds = scan.senders
     .filter((s) => draft.senders[s.id] === "unsub")
     .map((s) => s.id);
-  const safeIds = buckets.hapus
+  const safeIds = todo(buckets.hapus, progress)
     .filter((s) => draft.senders[s.id] !== "spam")
     .map((s) => s.id);
 
@@ -149,15 +178,6 @@ export function Review({
     needle === "" ||
     `${s.name} ${s.address} ${s.sampleSubject}`.toLowerCase().includes(needle);
   const shown = view === "all" ? [] : buckets[view].filter(matches);
-
-  const control: TrashControl = locked
-    ? null
-    : {
-        checked: trash,
-        blocked: (id) => draft.senders[id] === "spam",
-        disabled: frozen,
-        onChange: setTrash,
-      };
 
   function update(patch: Partial<Draft>) {
     setError(null);
@@ -178,6 +198,20 @@ export function Review({
       trash: checked
         ? [...new Set([...draft.trash, ...ids])]
         : draft.trash.filter((id) => !ids.includes(id)),
+    });
+  }
+
+  function patchProgress(patch: ProgressPatch) {
+    startProgress(async () => {
+      showPatch(patch);
+      try {
+        const result = await saveProgress(patch);
+        setProgressError(result.ok ? null : result.message);
+      } catch {
+        setProgressError(
+          "Gagal menyimpan. Cek apakah server dashboard masih jalan.",
+        );
+      }
     });
   }
 
@@ -206,52 +240,33 @@ export function Review({
     <>
       <section aria-labelledby="senders">
         <h2 id="senders" className="text-2xl font-semibold text-balance">
-          {locked ? "Email yang mau dibersihkan" : "Pilih yang mau dibersihkan"}
+          Pilih yang mau dihapus
         </h2>
-        <p className="mt-2 max-w-prose leading-relaxed text-pretty text-muted">
-          {locked
-            ? "Pilihannya lagi dikunci karena Claude udah mulai ngerjain. Di sini cuma buat dibaca."
-            : "Hapus artinya pindah ke Trash, termasuk yang sudah diarsip. Bisa dibalikin selama 30 hari."}
-        </p>
-        {!locked && (
-          <details className="mt-1">
-            <summary className="w-fit cursor-pointer py-2 font-medium text-accent underline underline-offset-4">
-              Cara hapusnya
-            </summary>
-            <ul className="mt-1 max-w-prose list-disc space-y-1.5 pl-5 leading-relaxed text-pretty">
-              <li>
-                <strong className="font-semibold">Sendiri di Gmail:</strong>{" "}
-                buka satu kelompok, klik Buka di Gmail, centang kotak paling
-                atas, klik Select all conversations that match this search, lalu
-                Delete.
-              </li>
-              <li>
-                <strong className="font-semibold">Lewat Claude:</strong> centang
-                kelompoknya di sini, simpan, lalu balik ke session Claude. Yang
-                berbintang dan yang pernah lu balas nggak ikut kehapus.
-              </li>
-            </ul>
-          </details>
-        )}
-        {carried > 0 && !decisions && (
-          <p className="mt-4 max-w-prose rounded-lg bg-notice px-4 py-3 text-sm">
-            {formatNumber(carried)} centangan lu dari scan sebelumnya masih
-            kebawa, tapi belum disimpan.
-          </p>
-        )}
+        <ol className="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-3">
+          <Step n={1} title="Klik Buka di Gmail">
+            Yang kebuka cuma email dari pengirim yang dicentang.
+          </Step>
+          <Step n={2} title="Hapus semuanya di Gmail">
+            Centang kotak paling atas, klik Select all conversations that match
+            this search, lalu klik ikon tempat sampah.
+          </Step>
+          <Step n={3} title="Balik ke sini, klik Udah dihapus">
+            Emailnya ada di Trash dan masih bisa dibalikin selama 30 hari.
+          </Step>
+        </ol>
 
         <div
           role="group"
           aria-label="Bagian"
-          className="mt-5 grid grid-cols-2 gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none"
+          className="mt-8 grid grid-cols-2 gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none"
         >
           {filled.map((bucket) => (
             <BucketButton
               key={bucket}
               title={BUCKETS[bucket].title}
-              value={formatThreads(buckets[bucket])}
+              value={formatThreads(left[bucket])}
               unit="thread"
-              note={`${formatNumber(countSenders(buckets[bucket]))} pengirim`}
+              note={`${formatNumber(countSenders(left[bucket]))} pengirim`}
               pressed={view === bucket}
               onClick={() => setPicked(bucket)}
             />
@@ -260,7 +275,7 @@ export function Review({
             title="Semua pengirim"
             value={formatNumber(countSenders(scan.senders))}
             unit="pengirim"
-            note="Penting dan nggak"
+            note="Buat ngatur lewat Claude"
             pressed={view === "all"}
             onClick={() => setPicked("all")}
           />
@@ -298,6 +313,17 @@ export function Review({
 
         {view === "all" ? (
           <div className="mt-4">
+            <p className="max-w-prose leading-relaxed text-pretty text-muted">
+              {locked
+                ? "Pilihannya lagi dikunci karena Claude udah mulai ngerjain. Di sini cuma buat dibaca."
+                : "Pakai bagian ini kalau mau Claude yang ngerjain: centang, simpan di bawah, lalu balik ke session Claude. Yang berbintang dan yang pernah lu balas nggak ikut kehapus."}
+            </p>
+            {carried > 0 && !decisions && (
+              <p className="mt-4 max-w-prose rounded-lg bg-notice px-4 py-3 text-sm">
+                {formatNumber(carried)} centangan lu dari scan sebelumnya masih
+                kebawa, tapi belum disimpan.
+              </p>
+            )}
             {!locked && (
               <div className="mb-2 flex flex-wrap gap-x-6">
                 {unsubIds.length > 0 && (
@@ -308,6 +334,16 @@ export function Review({
                     className={linkButton}
                   >
                     Centang hapus semua yang Unsub
+                  </button>
+                )}
+                {safeIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTrash(safeIds, true)}
+                    disabled={frozen || safeIds.every((id) => trash.has(id))}
+                    className={linkButton}
+                  >
+                    Centang semua yang aman dihapus
                   </button>
                 )}
                 <button
@@ -336,26 +372,20 @@ export function Review({
           </div>
         ) : (
           <div className="mt-5">
-            <p className="max-w-prose leading-relaxed text-pretty">
-              {BUCKETS[view].description}
-            </p>
-            <p className="mt-1 max-w-prose leading-relaxed text-pretty text-muted">
-              Periodenya dilihat dari kapan pengirim terakhir ngirim email.
-              Pengirim yang paling rame dipecah per periode.
-              {buckets[view].some((s) => s.countEstimate !== undefined) &&
-                " Tanda ± artinya angkanya perkiraan."}
-            </p>
-            {view === "hapus" && !locked && (
-              <button
-                type="button"
-                onClick={() => setTrash(safeIds, true)}
-                disabled={frozen || safeIds.every((id) => trash.has(id))}
-                className={linkButton}
-              >
-                Centang semua yang aman dihapus
-              </button>
+            {view !== "hapus" && (
+              <p className="max-w-prose leading-relaxed text-pretty">
+                {BUCKETS[view].description}
+              </p>
             )}
-            <div className="mt-4">
+            {view === "hapus" && (
+              <Meter senders={buckets.hapus} progress={progress} />
+            )}
+            {progressError && (
+              <p role="alert" className="mt-4 font-medium text-danger">
+                {progressError}
+              </p>
+            )}
+            <div className="mt-6">
               {shown.length === 0 ? (
                 <p className="border-t border-line py-8 text-muted">
                   Nggak ada pengirim yang cocok di bagian ini.
@@ -367,19 +397,29 @@ export function Review({
                   by={by}
                   year={Number(scan.scannedAt.slice(0, 4))}
                   searching={needle !== ""}
+                  guided={view === "hapus"}
                   showReason={view !== "hapus"}
-                  control={control}
+                  progress={progress}
+                  disabled={!ready}
+                  onChange={patchProgress}
                 />
               )}
             </div>
+            <p className="mt-6 max-w-prose text-sm leading-relaxed text-pretty text-muted">
+              Periodenya dilihat dari kapan pengirim terakhir ngirim email.
+              Pengirim yang paling rame dipecah per periode.
+              {buckets[view].some((s) => s.countEstimate !== undefined) &&
+                " Tanda ± artinya angkanya perkiraan."}
+            </p>
           </div>
         )}
       </section>
 
-      {(!locked ||
-        draft.archiveOld ||
-        draft.applyLabels ||
-        draft.markRead) && (
+      {view === "all" &&
+        (!locked ||
+          draft.archiveOld ||
+          draft.applyLabels ||
+          draft.markRead) && (
         <section aria-labelledby="bulk">
           <h2 id="bulk" className="text-xl font-semibold">
             Sisanya
@@ -425,7 +465,7 @@ export function Review({
         </section>
       )}
 
-      {!locked && (
+      {view === "all" && !locked && (
         <div className="sticky bottom-0 -mx-4 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <p aria-live="polite" className="min-w-0 flex-1 basis-60 text-sm">
@@ -466,6 +506,68 @@ export function Review({
         </div>
       )}
     </>
+  );
+}
+
+function Step({
+  n,
+  title,
+  children,
+}: {
+  n: number;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <li className="flex gap-3">
+      <span
+        aria-hidden="true"
+        className="grid size-7 shrink-0 place-items-center rounded-full bg-ink text-sm font-semibold text-page"
+      >
+        {n}
+      </span>
+      <div className="min-w-0">
+        <p className="font-semibold leading-7">{title}</p>
+        <p className="text-sm leading-relaxed text-pretty text-muted">
+          {children}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+function Meter({
+  senders,
+  progress,
+}: {
+  senders: Sender[];
+  progress: Progress;
+}) {
+  const done = senders.filter((s) => isDone(s, progress));
+  const goal = senders.filter(
+    (s) => isDone(s, progress) || isPicked(s, progress),
+  );
+  const share = goal.length === 0 ? 0 : sumThreads(done) / sumThreads(goal);
+  return (
+    <div>
+      <p aria-live="polite">
+        <strong className="font-semibold">
+          {done.length === 0
+            ? "Belum ada yang ditandai dihapus"
+            : `${formatThreads(done)} thread udah dihapus`}
+        </strong>
+        <span className="text-muted"> dari {formatThreads(goal)}</span>
+      </p>
+      <div
+        className="mt-2 h-2 overflow-hidden rounded-full bg-track"
+        aria-hidden="true"
+      >
+        <div
+          className="h-full rounded-full bg-good"
+          style={{ width: `${share * 100}%` }}
+        />
+      </div>
+    </div>
   );
 }
 

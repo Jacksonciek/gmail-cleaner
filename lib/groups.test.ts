@@ -4,6 +4,7 @@ import {
   countSenders,
   groupSenders,
   nestSenders,
+  SMALL_LABEL,
   splitByVerdict,
   sumThreads,
   topNames,
@@ -59,6 +60,29 @@ test("periode berisi jenis, dan sebaliknya", () => {
     ["Bank", ["2020 atau sebelumnya"]],
     ["Belanja", ["2020 atau sebelumnya", "2026"]],
   ]);
+});
+
+test("kelompok kecil digabung di urutan terakhir, nggak ada yang hilang", () => {
+  const senders = [
+    sender("a", { topic: "Belanja", countAll: 500 }),
+    sender("b", { topic: "Bank", countAll: 20 }),
+    sender("c", { topic: "Game", countAll: 10 }),
+  ];
+  const groups = nestSenders(senders, "period", 2026, 300)[0].groups;
+  assert.deepEqual(
+    groups.map((g) => [g.label, ids(g.senders)]),
+    [
+      ["Belanja", ["a"]],
+      [SMALL_LABEL, ["b", "c"]],
+    ],
+  );
+  // Kalau cuma satu yang kecil, namanya lebih berguna daripada gabungan.
+  assert.deepEqual(
+    nestSenders(senders.slice(0, 2), "period", 2026, 300)[0].groups.map(
+      (g) => g.label,
+    ),
+    ["Belanja", "Bank"],
+  );
 });
 
 test("pengirim yang dipecah dihitung satu, perkiraan ikut dijumlah", () => {

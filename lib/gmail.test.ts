@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gmailQueries, gmailUrl } from "./gmail.ts";
+import { deleteBatches, gmailUrl, senderQuery } from "./gmail.ts";
 import type { Sender } from "./schema.ts";
 
 function sender(address: string, range?: Sender["range"]): Sender {
@@ -21,15 +21,15 @@ function sender(address: string, range?: Sender["range"]): Sender {
 }
 
 test("rentang tanggal cuma berlaku untuk pengirimnya sendiri", () => {
-  assert.deepEqual(gmailQueries([sender("a@x.example")]), ["from:a@x.example"]);
+  assert.equal(senderQuery(sender("a@x.example")), "from:a@x.example");
   assert.deepEqual(
-    gmailQueries([
+    deleteBatches([
       sender("a@x.example", { after: "2021-01-01", before: "2023-01-01" }),
       sender("b@x.example"),
       sender("c@x.example", { after: null, before: "2021-01-01" }),
-    ]),
+    ]).map((batch) => batch.query),
     [
-      "{(from:a@x.example after:2021/01/01 before:2023/01/01) from:b@x.example (from:c@x.example before:2021/01/01)}",
+      "{(from:a@x.example after:2021/01/01 before:2023/01/01) from:b@x.example (from:c@x.example before:2021/01/01)} -is:starred",
     ],
   );
 });
@@ -38,13 +38,26 @@ test("pencarian panjang dipotong tanpa ada pengirim yang hilang", () => {
   const senders = Array.from({ length: 90 }, (_, i) =>
     sender(`pengirim-nomor-${i}@toko.example`),
   );
-  const queries = gmailQueries(senders);
-  assert.ok(queries.length > 1);
-  assert.ok(queries.every((q) => q.length <= 1000));
+  const batches = deleteBatches(senders);
+  assert.ok(batches.length > 1);
+  assert.ok(batches.every((b) => b.query.length <= 1000));
   assert.deepEqual(
-    queries.flatMap((q) => q.replace(/[{}]/g, "").split(" ")),
-    senders.map((s) => `from:${s.address}`),
+    batches.flatMap((b) => b.senders),
+    senders,
   );
+  for (const { query, senders: batch } of batches) {
+    const terms = batch.map((s) => `from:${s.address}`).join(" ");
+    assert.equal(query, `{${terms}} -is:starred`);
+  }
+});
+
+test("satu pengirim dengan rentang tetap nggak membawa yang berbintang", () => {
+  const range = { after: null, before: "2021-01-01" };
+  assert.deepEqual(
+    deleteBatches([sender("a@x.example", range)]).map((b) => b.query),
+    ["(from:a@x.example before:2021/01/01) -is:starred"],
+  );
+  assert.deepEqual(deleteBatches([]), []);
 });
 
 test("alamat dengan tanda plus tetap utuh di link", () => {

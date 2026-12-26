@@ -1,8 +1,13 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { decisionProblems, decisionsSchema } from "@/lib/schema";
-import { loadState, writeDecisions } from "@/lib/store";
+import { applyPatch } from "@/lib/progress";
+import {
+  decisionProblems,
+  decisionsSchema,
+  progressPatchSchema,
+} from "@/lib/schema";
+import { loadState, writeDecisions, writeProgress } from "@/lib/store";
 
 export type SaveResult = { ok: true } | { ok: false; message: string };
 
@@ -29,6 +34,26 @@ export async function saveDecisions(input: unknown): Promise<SaveResult> {
   }
 
   await writeDecisions(decisions);
+  refresh();
+  return { ok: true };
+}
+
+/** Cuma mengirim perubahannya, supaya dua tab nggak saling menimpa. */
+export async function saveProgress(input: unknown): Promise<SaveResult> {
+  const patch = progressPatchSchema.safeParse(input);
+  if (!patch.success) {
+    return { ok: false, message: "Data dari browser nggak valid. Muat ulang halamannya." };
+  }
+
+  const { scan, isSample, progress, problems } = await loadState();
+  if (!scan || isSample) {
+    return { ok: false, message: "Ini data contoh, jadi nggak bisa disimpan." };
+  }
+  if (problems.some((p) => p.file === "data/progress.json")) {
+    return { ok: false, message: "data/progress.json rusak, jadi nggak ditimpa. Cek dulu isinya." };
+  }
+
+  await writeProgress(applyPatch(progress, patch.data));
   refresh();
   return { ok: true };
 }

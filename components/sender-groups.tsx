@@ -1,272 +1,379 @@
+import { useState } from "react";
 import {
   formatDay,
   formatNumber,
   formatRange,
   formatThreads,
 } from "@/lib/format";
-import { gmailQueries, gmailUrl } from "@/lib/gmail";
+import { deleteBatches, gmailUrl, senderQuery } from "@/lib/gmail";
 import {
   countSenders,
+  groupSenders,
   nestSenders,
-  sumThreads,
+  SMALL_LABEL,
   topNames,
   type GroupBy,
   type SenderGroup,
 } from "@/lib/groups";
-import type { Sender } from "@/lib/schema";
+import { isDone, isPicked, todo } from "@/lib/progress";
+import type { Progress, ProgressPatch, Sender } from "@/lib/schema";
 
-/** null kalau pilihan lagi dikunci, jadi cuma buat dibaca. */
-export type TrashControl = {
-  checked: ReadonlySet<string>;
-  /** Pengirim spam nggak bisa dihapus sekalian. */
-  blocked: (id: string) => boolean;
+/** Di bawah ini, satu kelompok terlalu kecil buat dihapus sendiri-sendiri. */
+const SMALL_GROUP = 300;
+
+type Shared = {
+  progress: Progress;
+  year: number;
+  showReason: boolean;
   disabled: boolean;
-  onChange: (ids: string[], checked: boolean) => void;
-} | null;
+  onChange: (patch: ProgressPatch) => void;
+};
 
 /** Periode dari yang paling lama, isinya per jenis. Atau sebaliknya. */
 export function SenderGroups({
   senders,
   by,
-  year,
   searching,
-  showReason,
-  control,
-}: {
+  guided,
+  ...shared
+}: Shared & {
   senders: Sender[];
   by: GroupBy;
-  year: number;
-  /** Waktu mencari, semua kelompok langsung kebuka. */
+  /** Waktu mencari, semua kelompok langsung kebuka dan nggak digabung. */
   searching: boolean;
-  showReason: boolean;
-  control: TrashControl;
+  /** Tandai kelompok berikutnya, dan gabungkan yang kecil-kecil. */
+  guided: boolean;
 }) {
-  const sections = nestSenders(senders, by, year);
-  const largest = Math.max(
-    1,
-    ...sections.flatMap((s) => s.groups.map((g) => sumThreads(g.senders))),
+  const { progress, year } = shared;
+  const sections = nestSenders(
+    senders,
+    by,
+    year,
+    guided && !searching ? SMALL_GROUP : 0,
   );
+  const next =
+    guided && !searching
+      ? sections
+          .flatMap((s) => s.groups)
+          .find((g) => todo(g.senders, progress).length > 0)
+      : undefined;
 
   return (
     <div className="space-y-10">
-      {sections.map((section) => (
-        <section key={section.label} aria-label={section.label}>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-            <h3 className="text-xl font-semibold">{section.label}</h3>
-            <p className="text-muted">
-              <span className="font-semibold tabular-nums text-ink">
-                {formatThreads(section.senders)}
-              </span>{" "}
-              thread, {formatNumber(countSenders(section.senders))} pengirim
-            </p>
-          </div>
-          <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-surface">
-            {section.groups.map((group) => (
-              <Group
-                key={`${group.label}-${searching}`}
-                group={group}
-                title={`${group.label}, ${section.label}`}
-                largest={largest}
-                open={searching}
-                showReason={showReason}
-                control={control}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {sections.map((section) => {
+        const left = todo(section.senders, progress);
+        return (
+          <section key={section.label} aria-label={section.label}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <h3 className="text-xl font-semibold">{section.label}</h3>
+              <p className="text-muted">
+                {left.length > 0 ? (
+                  <>
+                    <span className="font-semibold tabular-nums text-ink">
+                      {formatThreads(left)}
+                    </span>{" "}
+                    thread mau dihapus
+                  </>
+                ) : guided ? (
+                  "Beres"
+                ) : (
+                  "Belum ada yang dicentang"
+                )}
+              </p>
+            </div>
+            <ul className="mt-3 divide-y divide-line rounded-xl border border-line bg-surface">
+              {section.groups.map((group) => (
+                <Group
+                  key={`${group.label}-${searching}`}
+                  group={group}
+                  title={`${group.label}, ${section.label}`}
+                  open={searching}
+                  isNext={group === next}
+                  {...shared}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }
 
+const button =
+  "inline-flex min-h-11 items-center justify-center rounded-lg border px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:border-line disabled:text-muted";
+const strong = "border-accent bg-accent text-on-accent hover:opacity-90";
+const plain = "border-control hover:bg-hover";
+
 function Group({
   group,
   title,
-  largest,
   open,
-  showReason,
-  control,
-}: {
+  isNext,
+  ...shared
+}: Shared & {
   group: SenderGroup;
   title: string;
-  largest: number;
   open: boolean;
-  showReason: boolean;
-  control: TrashControl;
+  isNext: boolean;
 }) {
+  const { progress, year, disabled, onChange } = shared;
+  // Habis Gmail dibuka, tombol yang ditonjolkan ganti ke "Udah dihapus".
+  const [opened, setOpened] = useState<string | null>(null);
+
+  const left = todo(group.senders, progress);
+  const done = group.senders.filter((s) => isDone(s, progress));
+  const batches = deleteBatches(left);
+  const batch = batches[0];
+  const waiting = batch !== undefined && opened === batch.query;
+  const finished = left.length === 0 && done.length > 0;
+
+  const topics = groupSenders(group.senders, "topic", year);
   const names = topNames(group.senders, 4);
-  const ids = group.senders
-    .map((s) => s.id)
-    .filter((id) => !control?.blocked(id));
-  const checked = ids.filter((id) => control?.checked.has(id)).length;
-  const queries = gmailQueries(group.senders);
+  const undo = () =>
+    onChange({ field: "done", ids: done.map((s) => s.id), value: false });
 
   return (
-    <li className="flex">
-      {control && (
-        <label className="flex cursor-pointer items-start pt-5 pr-1 pl-4 has-disabled:cursor-not-allowed sm:pl-5">
-          <input
-            type="checkbox"
-            autoComplete="off"
-            aria-label={`Centang semua di ${title}`}
-            ref={(input) => {
-              if (input) {
-                input.indeterminate = checked > 0 && checked < ids.length;
-              }
-            }}
-            checked={ids.length > 0 && checked === ids.length}
-            disabled={control.disabled || ids.length === 0}
-            onChange={() => control.onChange(ids, checked < ids.length)}
-            className="size-5 accent-danger"
-          />
-        </label>
-      )}
-      <details open={open} className="group min-w-0 flex-1">
-        <summary className="cursor-pointer list-none rounded-xl px-3 py-4 hover:bg-hover sm:pr-5 [&::-webkit-details-marker]:hidden">
-          <span className="flex items-baseline justify-between gap-4">
-            <span className="flex min-w-0 items-center gap-2">
-              <Chevron />
-              <span className="font-semibold leading-snug text-balance">
-                {group.label}
-              </span>
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums">
-              {formatThreads(group.senders)}
-            </span>
-          </span>
-          <span
-            className="mt-2 block h-1.5 overflow-hidden rounded-full bg-track"
-            aria-hidden="true"
+    <li
+      aria-current={isNext ? "step" : undefined}
+      className="px-4 py-4 first:rounded-t-xl last:rounded-b-xl aria-[current=step]:ring-2 aria-[current=step]:ring-accent sm:px-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-72">
+          <h4
+            className={
+              finished ? "text-muted" : "text-lg font-semibold leading-snug"
+            }
           >
-            <span
-              className="block h-full min-w-1 rounded-full bg-bar"
-              style={{
-                width: `${(sumThreads(group.senders) / largest) * 100}%`,
-              }}
-            />
-          </span>
-          <span className="mt-2 block text-sm leading-relaxed text-pretty text-muted">
-            {formatNumber(countSenders(group.senders))} pengirim.{" "}
-            {names.length > 3 && "Paling banyak "}
-            {names.slice(0, 3).join(", ")}
-          </span>
-        </summary>
+            {finished && <Check />}
+            {group.label}
+            {!finished && (
+              <span className="font-normal tabular-nums text-muted">
+                {" "}
+                {formatThreads(left.length > 0 ? left : group.senders)} thread
+              </span>
+            )}
+          </h4>
+          <p className="mt-0.5 text-sm leading-relaxed text-pretty text-muted">
+            {finished ? (
+              `${formatThreads(done)} thread udah dihapus`
+            ) : group.label === SMALL_LABEL ? (
+              topics.map((t) => t.label).join(", ")
+            ) : (
+              <>
+                {names.length > 3 && "Paling banyak "}
+                {names.slice(0, 3).join(", ")}
+              </>
+            )}
+          </p>
+        </div>
 
-        <p className="flex flex-wrap gap-x-5 px-3 sm:pr-5">
-          {queries.map((query, i) => (
-            <GmailLink key={query} query={query}>
-              Buka di Gmail
-              {queries.length > 1 && ` (${i + 1} dari ${queries.length})`}
-            </GmailLink>
+        <div className="flex flex-wrap items-center gap-2">
+          {batch && (
+            <>
+              {batches.length > 1 && (
+                <span className="text-sm text-muted">
+                  {batches.length} kali lagi
+                </span>
+              )}
+              <a
+                href={gmailUrl(batch.query)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Buka di Gmail: ${title}`}
+                onClick={() => setOpened(batch.query)}
+                onAuxClick={() => setOpened(batch.query)}
+                className={`${button} ${isNext && !waiting ? strong : plain}`}
+              >
+                Buka di Gmail
+              </a>
+              <button
+                type="button"
+                aria-label={`Udah dihapus: ${title}`}
+                disabled={disabled}
+                onClick={() =>
+                  onChange({
+                    field: "done",
+                    ids: batch.senders.map((s) => s.id),
+                    value: true,
+                  })
+                }
+                className={`${button} ${waiting ? strong : plain}`}
+              >
+                Udah dihapus
+              </button>
+            </>
+          )}
+          {!batch && !finished && (
+            <span className="text-sm text-muted">
+              Centang dulu yang mau dihapus
+            </span>
+          )}
+          {done.length > 0 && (
+            <button
+              type="button"
+              aria-label={`Batalin tanda udah dihapus: ${title}`}
+              disabled={disabled}
+              onClick={undo}
+              className="min-h-11 px-2 text-sm font-medium text-accent underline underline-offset-4 disabled:text-muted"
+            >
+              Batalin
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Yang sudah beres cukup satu baris, biar kelompok berikutnya dekat. */}
+      <details open={open} hidden={finished} className="group mt-1">
+        <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+          <Chevron />
+          Pilih dari {formatNumber(countSenders(group.senders))} pengirim
+        </summary>
+        <div className="space-y-6 pt-1 pb-2">
+          {topics.map((topic) => (
+            <div key={topic.label}>
+              <PickAll
+                label={
+                  topics.length > 1 ? topic.label : "Semua di kelompok ini"
+                }
+                senders={topic.senders}
+                {...shared}
+              />
+              <ul className="divide-y divide-line border-t border-line">
+                {topic.senders.map((sender) => (
+                  <Row key={sender.id} sender={sender} {...shared} />
+                ))}
+              </ul>
+            </div>
           ))}
-        </p>
-        <ul className="divide-y divide-line border-t border-line">
-          {group.senders.map((sender) => (
-            <Row
-              key={sender.id}
-              sender={sender}
-              showReason={showReason}
-              control={control}
-            />
-          ))}
-        </ul>
+        </div>
       </details>
     </li>
   );
 }
 
+function PickAll({
+  label,
+  senders,
+  progress,
+  disabled,
+  onChange,
+}: Shared & { label: string; senders: Sender[] }) {
+  const open = senders.filter((s) => !isDone(s, progress));
+  const picked = open.filter((s) => isPicked(s, progress)).length;
+  return (
+    <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 font-semibold has-disabled:cursor-not-allowed">
+      <input
+        type="checkbox"
+        autoComplete="off"
+        ref={(input) => {
+          if (input) input.indeterminate = picked > 0 && picked < open.length;
+        }}
+        checked={open.length > 0 && picked === open.length}
+        disabled={disabled || open.length === 0}
+        onChange={() =>
+          onChange({
+            field: "picked",
+            ids: open.map((s) => s.id),
+            value: picked < open.length,
+          })
+        }
+        className="size-5 shrink-0 accent-danger"
+      />
+      {label}
+    </label>
+  );
+}
+
 function Row({
   sender,
+  progress,
   showReason,
-  control,
-}: {
-  sender: Sender;
-  showReason: boolean;
-  control: TrashControl;
-}) {
-  const body = (
-    <>
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium leading-snug">{sender.name}</span>
-        <span className="block break-all text-sm text-muted">
-          {sender.address}
-        </span>
-        {(showReason || !sender.sampleSubject) && (
-          <span className="mt-1.5 block">{sender.reason}</span>
-        )}
-        {sender.sampleSubject && (
-          <span
-            className="mt-1 line-clamp-2 text-sm text-muted"
-            title={sender.sampleSubject}
-          >
-            Contoh: {sender.sampleSubject}
+  disabled,
+  onChange,
+}: Shared & { sender: Sender }) {
+  const done = isDone(sender, progress);
+  return (
+    <li>
+      <label className="flex cursor-pointer gap-3 pt-3.5 has-disabled:cursor-not-allowed">
+        <input
+          type="checkbox"
+          autoComplete="off"
+          aria-label={`Hapus email dari ${sender.address}${sender.range ? `, ${formatRange(sender.range)}` : ""}`}
+          checked={isPicked(sender, progress)}
+          disabled={disabled || done}
+          onChange={(event) =>
+            onChange({
+              field: "picked",
+              ids: [sender.id],
+              value: event.target.checked,
+            })
+          }
+          className="mt-0.5 size-5 shrink-0 accent-danger"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium leading-snug">{sender.name}</span>
+          <span className="block break-all text-sm text-muted">
+            {sender.address}
           </span>
-        )}
-      </span>
-      <span className="shrink-0 text-right">
-        <span className="block font-semibold tabular-nums leading-snug">
-          {formatThreads([sender])}
-        </span>
-        <span className="block text-sm text-muted">
-          {sender.range?.before ? (
-            formatRange(sender.range)
-          ) : (
-            <>
-              <span className="sr-only">terakhir </span>
-              {formatDay(sender.lastAt)}
-            </>
+          {(showReason || !sender.sampleSubject) && (
+            <span className="mt-1.5 block">{sender.reason}</span>
+          )}
+          {sender.sampleSubject && (
+            <span
+              className="mt-1 line-clamp-2 text-sm text-muted"
+              title={sender.sampleSubject}
+            >
+              Contoh: {sender.sampleSubject}
+            </span>
           )}
         </span>
-      </span>
-    </>
-  );
-  return (
-    <li className="px-3 sm:pr-5">
-      {control ? (
-        <label className="flex cursor-pointer gap-3 pt-3.5 has-disabled:cursor-not-allowed">
-          <input
-            type="checkbox"
-            autoComplete="off"
-            aria-label={`Hapus email dari ${sender.address}${sender.range ? `, ${formatRange(sender.range)}` : ""}`}
-            checked={control.checked.has(sender.id)}
-            disabled={control.disabled || control.blocked(sender.id)}
-            onChange={(event) =>
-              control.onChange([sender.id], event.target.checked)
-            }
-            className="mt-0.5 size-5 shrink-0 accent-danger"
-          />
-          {body}
-        </label>
-      ) : (
-        <div className="flex gap-3 pt-3.5">{body}</div>
-      )}
-      <div className={control ? "pl-8" : undefined}>
-        {gmailQueries([sender]).map((query) => (
-          <GmailLink key={query} query={query}>
-            Lihat emailnya
-          </GmailLink>
-        ))}
-      </div>
+        <span className="shrink-0 text-right">
+          <span className="block font-semibold tabular-nums leading-snug">
+            {formatThreads([sender])}
+          </span>
+          <span className="block text-sm text-muted">
+            {done ? (
+              "Udah dihapus"
+            ) : sender.range?.before ? (
+              formatRange(sender.range)
+            ) : (
+              <>
+                <span className="sr-only">terakhir </span>
+                {formatDay(sender.lastAt)}
+              </>
+            )}
+          </span>
+        </span>
+      </label>
+      <a
+        href={gmailUrl(senderQuery(sender))}
+        target="_blank"
+        rel="noreferrer"
+        className="ml-8 inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-4"
+      >
+        Lihat emailnya
+      </a>
     </li>
   );
 }
 
-function GmailLink({
-  query,
-  children,
-}: {
-  query: string;
-  children: React.ReactNode;
-}) {
+function Check() {
   return (
-    <a
-      href={gmailUrl(query)}
-      target="_blank"
-      rel="noreferrer"
-      className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline underline-offset-4"
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="mr-2 inline size-4 text-good"
     >
-      <span>{children}</span>
-    </a>
+      <path
+        d="m3 8.5 3.5 3.5L13 4.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
