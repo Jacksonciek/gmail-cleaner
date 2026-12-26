@@ -80,7 +80,7 @@ function Overview({ scan }: { scan: Scan }) {
   const figures = [
     { label: "Thread di inbox", value: scan.inbox.total },
     { label: "Belum dibaca", value: scan.inbox.unread },
-    { label: "Pengirim massal", value: countSenders(scan.senders) },
+    { label: "Pengirim", value: countSenders(scan.senders) },
   ];
   return (
     <section aria-labelledby="overview">
